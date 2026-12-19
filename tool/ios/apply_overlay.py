@@ -23,6 +23,24 @@ BUNDLE_ID = "com.follow.clash"
 EXT_BUNDLE_ID = "com.follow.clash.PacketTunnel"
 DEPLOYMENT_TARGET = "18.0"
 
+# Dart dlsyms part of the C ABI, unreferenced at link time, so
+# dead-strip drops it despite -force_load; export the whole ABI.
+CONCORD_ABI = (
+    "concord_start", "concord_set_platform_host", "concord_init_dart_api",
+    "concord_open", "concord_open_callback", "concord_send",
+    "concord_close", "concord_adopt_fd",
+)
+EXPORTED_FLAGS = "".join(
+    f'"-Wl,-exported_symbol,_{name}", ' for name in CONCORD_ABI
+)
+LDFLAGS = (
+    '("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", '
+    + EXPORTED_FLAGS
+    + '"-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", '
+    '"-framework", "SystemConfiguration", "-framework", "NetworkExtension", '
+    '"-framework", "Network")'
+)
+
 
 def oid(name: str) -> str:
     return hashlib.md5(("flclash-ios-" + name).encode()).hexdigest()[:24].upper()
@@ -221,7 +239,15 @@ def patch_app_delegate() -> None:
 def patch_project() -> None:
     text = PBX.read_text()
     if IDS["target-packettunnel"] in text:
-        print("PacketTunnel target already present; skipping project patch")
+        # Already patched tree: still refresh OTHER_LDFLAGS so flag
+        # changes here reach the committed project.
+        text, count = re.subn(
+            r"OTHER_LDFLAGS = \([^;]*libconcord\.a[^;]*\);",
+            f"OTHER_LDFLAGS = {LDFLAGS};",
+            text,
+        )
+        PBX.write_text(text)
+        print(f"PacketTunnel target already present; refreshed {count} OTHER_LDFLAGS")
         return
 
     runner_id = find_target(text, "Runner")
@@ -419,24 +445,7 @@ def patch_project() -> None:
     text = replace_block(text, project_id, project)
 
     # Extension build configurations.
-    # Dart dlsyms part of the C ABI, unreferenced at link time, so
-    # dead-strip drops it despite -force_load; export the whole ABI.
-    exported = "".join(
-        f'"-Wl,-exported_symbol,_{name}", '
-        for name in (
-            "concord_start", "concord_set_platform_host",
-            "concord_init_dart_api", "concord_open",
-            "concord_open_callback", "concord_send", "concord_close",
-            "concord_adopt_fd",
-        )
-    )
-    ldflags = (
-        '("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", '
-        + exported
-        + '"-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", '
-        '"-framework", "SystemConfiguration", "-framework", "NetworkExtension", '
-        '"-framework", "Network")'
-    )
+    ldflags = LDFLAGS
     ext_configs = ""
     for key, name in [("cfg-ext-debug", "Debug"), ("cfg-ext-release", "Release"),
                       ("cfg-ext-profile", "Profile")]:

@@ -445,7 +445,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Frameworks");
 				MARKETING_VERSION = 1.0;
-				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
+				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-Wl,-exported_symbol,_concord_start", "-Wl,-exported_symbol,_concord_set_platform_host", "-Wl,-exported_symbol,_concord_init_dart_api", "-Wl,-exported_symbol,_concord_open", "-Wl,-exported_symbol,_concord_open_callback", "-Wl,-exported_symbol,_concord_send", "-Wl,-exported_symbol,_concord_close", "-Wl,-exported_symbol,_concord_adopt_fd", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
 				PRODUCT_BUNDLE_IDENTIFIER = com.follow.clash.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -472,7 +472,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Frameworks");
 				MARKETING_VERSION = 1.0;
-				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
+				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-Wl,-exported_symbol,_concord_start", "-Wl,-exported_symbol,_concord_set_platform_host", "-Wl,-exported_symbol,_concord_init_dart_api", "-Wl,-exported_symbol,_concord_open", "-Wl,-exported_symbol,_concord_open_callback", "-Wl,-exported_symbol,_concord_send", "-Wl,-exported_symbol,_concord_close", "-Wl,-exported_symbol,_concord_adopt_fd", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
 				PRODUCT_BUNDLE_IDENTIFIER = com.follow.clash.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -499,7 +499,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Frameworks");
 				MARKETING_VERSION = 1.0;
-				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
+				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-Wl,-exported_symbol,_concord_start", "-Wl,-exported_symbol,_concord_set_platform_host", "-Wl,-exported_symbol,_concord_init_dart_api", "-Wl,-exported_symbol,_concord_open", "-Wl,-exported_symbol,_concord_open_callback", "-Wl,-exported_symbol,_concord_send", "-Wl,-exported_symbol,_concord_close", "-Wl,-exported_symbol,_concord_adopt_fd", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
 				PRODUCT_BUNDLE_IDENTIFIER = com.follow.clash.PacketTunnel;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -567,7 +567,7 @@
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Frameworks");
-				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
+				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-Wl,-exported_symbol,_concord_start", "-Wl,-exported_symbol,_concord_set_platform_host", "-Wl,-exported_symbol,_concord_init_dart_api", "-Wl,-exported_symbol,_concord_open", "-Wl,-exported_symbol,_concord_open_callback", "-Wl,-exported_symbol,_concord_send", "-Wl,-exported_symbol,_concord_close", "-Wl,-exported_symbol,_concord_adopt_fd", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
@@ -754,7 +754,7 @@
 			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
 			buildSettings = {
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Frameworks");
-				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
+				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-Wl,-exported_symbol,_concord_start", "-Wl,-exported_symbol,_concord_set_platform_host", "-Wl,-exported_symbol,_concord_init_dart_api", "-Wl,-exported_symbol,_concord_open", "-Wl,-exported_symbol,_concord_open_callback", "-Wl,-exported_symbol,_concord_send", "-Wl,-exported_symbol,_concord_close", "-Wl,-exported_symbol,_concord_adopt_fd", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
@@ -782,7 +782,7 @@
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
 			buildSettings = {
 				LIBRARY_SEARCH_PATHS = ("$(inherited)", "$(SRCROOT)/Frameworks");
-				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
+				OTHER_LDFLAGS = ("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", "-Wl,-exported_symbol,_concord_start", "-Wl,-exported_symbol,_concord_set_platform_host", "-Wl,-exported_symbol,_concord_init_dart_api", "-Wl,-exported_symbol,_concord_open", "-Wl,-exported_symbol,_concord_open_callback", "-Wl,-exported_symbol,_concord_send", "-Wl,-exported_symbol,_concord_close", "-Wl,-exported_symbol,_concord_adopt_fd", "-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "NetworkExtension", "-framework", "Network");
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
