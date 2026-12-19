@@ -48,8 +48,8 @@ jobs:
       - name: Refresh backtrace crate for iOS libc
         working-directory: plugins/rust_api/rust
         run: |
-          cargo update -p backtrace || true
-          grep -A2 'name = "backtrace"' Cargo.lock
+          cargo update -p libc --precise 0.2.180 || true
+          grep -A2 'name = "libc"' Cargo.lock
       - name: Analyze Dart
         run: |
           python3 - <<'PY'
