@@ -145,6 +145,9 @@ class AppPath {
   }
 
   Future<String> get profilesPath async {
+    if (system.isIOS) {
+      return join(await homeDirPath, profilesDirectoryName);
+    }
     final directory = await _dataDir.value;
     return join(directory.path, profilesDirectoryName);
   }
