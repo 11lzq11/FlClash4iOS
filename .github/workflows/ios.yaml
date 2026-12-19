@@ -19,6 +19,7 @@ jobs:
             concord
             plugins/rust_api/rust
           key: ios-core
+          cache-on-failure: true
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
