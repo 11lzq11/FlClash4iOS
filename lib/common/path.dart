@@ -8,6 +8,7 @@ import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/snowflake.dart';
 import 'package:fl_clash/common/system.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -80,9 +81,23 @@ class AppPath {
   }
 
   Future<String> get homeDirPath async {
+    if (system.isIOS) {
+      final group = await _appGroupPath.value;
+      if (group != null) return join(group, 'home');
+    }
     final directory = await _dataDir.value;
     return directory.path;
   }
+
+  static final _appGroupPath = ResolveOnce<String?>(() async {
+    try {
+      return await const MethodChannel(
+        '$packageName/app',
+      ).invokeMethod<String>('getAppGroupPath');
+    } catch (_) {
+      return null;
+    }
+  });
 
   Future<String> get databasePath async {
     final mHomeDirPath = await homeDirPath;

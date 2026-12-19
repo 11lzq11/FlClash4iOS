@@ -18,7 +18,7 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
 
   factory CoreController() {
     return _instance ??= CoreController._(
-      system.isAndroid ? coreLib! : coreService!,
+      system.isAndroid || system.isIOS ? coreLib! : coreService!,
     );
   }
 

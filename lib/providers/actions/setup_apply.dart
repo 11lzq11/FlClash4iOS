@@ -254,7 +254,7 @@ class _SetupConfigApplier {
     // Go runs its proxyless default for a rejected config: nothing is known until the push succeeds.
     recordConfig(const AppliedUnknown());
     await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
-    if (system.isAndroid) {
+    if (system.isAndroid || system.isIOS) {
       await _ref.read(vpnOptionsProvider.future);
       await preferences.saveShareState(_ref.read(sharedStateProvider));
     }

@@ -161,7 +161,7 @@ const List<DashboardWidget> androidDefaultDashboardWidgets = [
 ];
 
 /// The field default keeps the shared list because it must be const.
-final List<DashboardWidget> platformDefaultDashboardWidgets = system.isAndroid
+final List<DashboardWidget> platformDefaultDashboardWidgets = system.isAndroid || system.isIOS
     ? androidDefaultDashboardWidgets
     : defaultDashboardWidgets;
 

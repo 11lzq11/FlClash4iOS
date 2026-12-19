@@ -344,7 +344,7 @@ List<String> _parsePackageNames(String raw) {
   return [for (final item in decoded) item.toString()];
 }
 
-final app = system.isAndroid ? App() : null;
+final app = system.isAndroid || system.isIOS ? App() : null;
 
 final bootGuard = BootGuard(readExitInfo: () async => app?.getLastExitInfo());
 

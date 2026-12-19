@@ -81,3 +81,6 @@ devtools_options.yaml
 .fvmrc
 /coverage/lcov.info
 
+# Built by the iOS workflow, never committed.
+ios/Frameworks/
+ios/Pods/

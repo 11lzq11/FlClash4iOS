@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -39,7 +40,9 @@ final class NativeConcordLibrary implements ConcordLibrary {
 
   /// The library Kotlin loaded: the same image, so the Core it started is the one reached here.
   factory NativeConcordLibrary.open() {
-    final library = DynamicLibrary.open('libconcord.so');
+    final library = Platform.isIOS
+        ? DynamicLibrary.process()
+        : DynamicLibrary.open('libconcord.so');
     return NativeConcordLibrary._(
       library.lookupFunction<
         Int32 Function(Pointer<Void>),

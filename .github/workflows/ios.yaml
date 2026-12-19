@@ -1,0 +1,105 @@
+name: ios
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  FLUTTER_VERSION: '3.50.3'
+  GO_VERSION: '1.27.3'
+jobs:
+  ios-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            concord
+            plugins/rust_api/rust
+          key: ios-core
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Toolchain versions
+        run: |
+          xcodebuild -version
+          flutter --version
+          go version
+      - name: Rust iOS targets
+        run: |
+          (cd concord && rustup target add aarch64-apple-ios)
+          (cd plugins/rust_api/rust && rustup target add aarch64-apple-ios)
+      - name: Build Concord core staticlib for iOS
+        working-directory: concord
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+        run: |
+          cargo build -p concord-android --lib --release --target aarch64-apple-ios
+          ls -lh target/aarch64-apple-ios/release/libconcord.a
+          file target/aarch64-apple-ios/release/libconcord.a
+      - name: Analyze Dart
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('pubspec.yaml')
+          s = p.read_text().replace('build_assets: true', 'build_assets: false')
+          p.write_text(s)
+          PY
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          git checkout -- pubspec.yaml
+      - name: Generate iOS host if missing
+        run: |
+          if [ ! -d ios/Runner.xcodeproj ]; then
+            flutter create --platforms=ios --org com.follow --project-name fl_clash .
+            git checkout -- lib pubspec.yaml pubspec.lock analysis_options.yaml README.md 2>/dev/null || true
+            git status --short | head -50
+          fi
+      - name: Apply iOS overlay
+        run: |
+          python3 tool/ios/apply_overlay.py
+          mkdir -p ios/Frameworks
+          cp concord/target/aarch64-apple-ios/release/libconcord.a ios/Frameworks/
+          ls -R ios | head -60
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-generated
+          path: |
+            ios
+            !ios/Pods
+            !ios/Frameworks
+            !ios/.symlinks
+          if-no-files-found: warn
+      - name: Build unsigned iOS app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+      - name: Package and verify unsigned IPA
+        run: |
+          APP=build/ios/iphoneos/Runner.app
+          ls -la "$APP"
+          ls -la "$APP/PlugIns" || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/PlugIns/PacketTunnel.appex/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/PlugIns/PacketTunnel.appex/Info.plist" || true
+          file "$APP/Runner" "$APP/PlugIns/PacketTunnel.appex/PacketTunnel"
+          nm -gU "$APP/Runner" | grep -E 'concord_(start|open|send|close|adopt)' | head
+          nm -gU "$APP/PlugIns/PacketTunnel.appex/PacketTunnel" | grep -E 'concord_(start|open|send|close|adopt)' | head
+          grep -A3 networkextension ios/Runner/Runner.entitlements ios/PacketTunnel/PacketTunnel.entitlements
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry FlClash-ios-unsigned.ipa Payload
+          ls -lh FlClash-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlClash-ios-unsigned-ipa
+          path: FlClash-ios-unsigned.ipa
+          if-no-files-found: error
