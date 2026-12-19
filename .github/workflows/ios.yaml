@@ -45,6 +45,11 @@ jobs:
           cargo build -p concord-android --lib --release --target aarch64-apple-ios
           ls -lh target/aarch64-apple-ios/release/libconcord.a
           file target/aarch64-apple-ios/release/libconcord.a
+      - name: Refresh backtrace crate for iOS libc
+        working-directory: plugins/rust_api/rust
+        run: |
+          cargo update -p backtrace || true
+          grep -A2 'name = "backtrace"' Cargo.lock
       - name: Analyze Dart
         run: |
           python3 - <<'PY'
