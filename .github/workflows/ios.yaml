@@ -79,6 +79,10 @@ jobs:
             !ios/.symlinks
           if-no-files-found: warn
       - name: Build unsigned iOS app
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+          CFLAGS_aarch64_apple_ios: '-miphoneos-version-min=18.0'
+          CXXFLAGS_aarch64_apple_ios: '-miphoneos-version-min=18.0'
         run: |
           flutter pub get
           # flutter build refuses a device build with no Development Team
