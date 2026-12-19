@@ -81,10 +81,17 @@ jobs:
       - name: Build unsigned iOS app
         run: |
           flutter pub get
-          flutter build ios --release --no-codesign
+          # flutter build refuses a device build with no Development Team
+          # even with --no-codesign; config-only plus xcodebuild is the
+          # unsigned path.
+          flutter build ios --release --no-codesign --config-only
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Release -sdk iphoneos \
+            -derivedDataPath build/ios-derived \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
       - name: Package and verify unsigned IPA
         run: |
-          APP=build/ios/iphoneos/Runner.app
+          APP=build/ios-derived/Build/Products/Release-iphoneos/Runner.app
           ls -la "$APP"
           ls -la "$APP/PlugIns" || true
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
