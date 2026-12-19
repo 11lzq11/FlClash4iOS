@@ -434,6 +434,8 @@ def patch_project() -> None:
             "\t\t\tbuildSettings = {\n"
             "\t\t\t\tCLANG_ENABLE_MODULES = YES;\n"
             "\t\t\t\tCODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;\n"
+            "\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n"
+            "\t\t\t\tCODE_SIGNING_REQUIRED = NO;\n"
             "\t\t\t\tCURRENT_PROJECT_VERSION = 1;\n"
             "\t\t\t\tGENERATE_INFOPLIST_FILE = NO;\n"
             "\t\t\t\tINFOPLIST_FILE = PacketTunnel/Info.plist;\n"
@@ -476,6 +478,8 @@ def patch_project() -> None:
         block = set_setting(block, "PRODUCT_BUNDLE_IDENTIFIER", BUNDLE_ID)
         block = set_setting(block, "IPHONEOS_DEPLOYMENT_TARGET", DEPLOYMENT_TARGET)
         block = set_setting(block, "CODE_SIGN_ENTITLEMENTS", "Runner/Runner.entitlements")
+        block = set_setting(block, "CODE_SIGNING_ALLOWED", "NO")
+        block = set_setting(block, "CODE_SIGNING_REQUIRED", "NO")
         block = set_setting(block, "OTHER_LDFLAGS", ldflags)
         block = set_setting(
             block, "LIBRARY_SEARCH_PATHS",
