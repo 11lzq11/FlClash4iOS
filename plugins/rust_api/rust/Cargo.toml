@@ -118,3 +118,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
 serde_json = "1"
+
+# The real backtrace crate does not compile for iOS against current
+# libc (dyld image functions); allo-isolate only formats it into panics.
+[patch.crates-io]
+backtrace = { path = "vendor/backtrace" }

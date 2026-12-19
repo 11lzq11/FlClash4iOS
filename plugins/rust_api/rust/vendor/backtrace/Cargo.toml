@@ -1,0 +1,13 @@
+[package]
+name = "backtrace"
+version = "0.3.76"
+edition = "2021"
+description = "Empty backtrace stub: the real crate does not compile for iOS against current libc"
+license = "MIT OR Apache-2.0"
+
+[features]
+default = ["std"]
+std = []
+capture = []
+serialize-serde = []
+cpp_demangle = []
