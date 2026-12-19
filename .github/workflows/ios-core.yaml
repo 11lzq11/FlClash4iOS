@@ -16,6 +16,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - name: Rust iOS target
+        working-directory: concord
         run: |
           rustup show
           rustup target add aarch64-apple-ios
