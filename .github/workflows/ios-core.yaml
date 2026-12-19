@@ -1,0 +1,36 @@
+name: ios-core
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GO_VERSION: '1.27.3'
+jobs:
+  core-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Rust iOS target
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios
+      - name: Build Concord core for iOS
+        working-directory: concord
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+        run: cargo build -p concord-android --lib --release --target aarch64-apple-ios -v
+      - name: Inspect artifact
+        run: |
+          ls -lh concord/target/aarch64-apple-ios/release/
+          file concord/target/aarch64-apple-ios/release/libconcord.* || true
+          nm -gU concord/target/aarch64-apple-ios/release/libconcord.dylib 2>/dev/null | grep concord_ || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libconcord-ios
+          path: concord/target/aarch64-apple-ios/release/libconcord.*
+          if-no-files-found: warn
