@@ -130,13 +130,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   private func tunnelSettings(vpn: [String: Any]) -> NEPacketTunnelNetworkSettings {
     let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "198.18.0.1")
     let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.252"])
-    ipv4.includedRoutes = includedRoutes(vpn: vpn, ipv6: false)
+    ipv4.includedRoutes = includedRoutes4(vpn: vpn)
     settings.ipv4Settings = ipv4
     let ipv6Enabled = vpn["ipv6"] as? Bool ?? false
     if ipv6Enabled {
       let ipv6 = NEIPv6Settings(
         addresses: ["fdfe:dcba:9876::1"], networkPrefixLengths: [126])
-      ipv6.includedRoutes = includedRoutes(vpn: vpn, ipv6: true)
+      ipv6.includedRoutes = includedRoutes6(vpn: vpn)
       settings.ipv6Settings = ipv6
     }
     var dnsServers = ["198.18.0.2"]
@@ -160,23 +160,30 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     return settings
   }
 
-  private func includedRoutes(vpn: [String: Any], ipv6: Bool) -> [NEIPRoute] {
-    let routes = (vpn["routes"] as? [String] ?? []).compactMap { cidr -> NEIPRoute? in
+  private func includedRoutes4(vpn: [String: Any]) -> [NEIPv4Route] {
+    let routes = (vpn["routes"] as? [String] ?? []).compactMap { cidr -> NEIPv4Route? in
       let parts = cidr.split(separator: "/")
-      guard parts.count == 2, let prefix = Int(parts[1]) else { return nil }
-      let isV6 = parts[0].contains(":")
-      guard isV6 == ipv6 else { return nil }
-      if ipv6 {
-        return NEIPv6Route(
-          destinationAddress: String(parts[0]),
-          networkPrefixLength: NSNumber(value: prefix))
-      }
+      guard parts.count == 2, let prefix = Int(parts[1]),
+        !parts[0].contains(":")
+      else { return nil }
       return NEIPv4Route(
         destinationAddress: String(parts[0]),
         subnetMask: Self.mask(prefix: prefix))
     }
-    if !routes.isEmpty { return routes }
-    return ipv6 ? [NEIPv6Route.default()] : [NEIPv4Route.default()]
+    return routes.isEmpty ? [NEIPv4Route.default()] : routes
+  }
+
+  private func includedRoutes6(vpn: [String: Any]) -> [NEIPv6Route] {
+    let routes = (vpn["routes"] as? [String] ?? []).compactMap { cidr -> NEIPv6Route? in
+      let parts = cidr.split(separator: "/")
+      guard parts.count == 2, let prefix = Int(parts[1]),
+        parts[0].contains(":")
+      else { return nil }
+      return NEIPv6Route(
+        destinationAddress: String(parts[0]),
+        networkPrefixLength: NSNumber(value: prefix))
+    }
+    return routes.isEmpty ? [NEIPv6Route.default()] : routes
   }
 
   private static func mask(prefix: Int) -> String {

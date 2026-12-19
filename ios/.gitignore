@@ -1,0 +1,6 @@
+**/Flutter/ephemeral/
+Flutter/Generated.xcconfig
+Flutter/flutter_export_environment.sh
+Pods/
+Frameworks/
+.symlinks/

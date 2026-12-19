@@ -192,16 +192,29 @@ def patch_app_delegate() -> None:
     text = path.read_text()
     if "IosChannels.register" in text:
         return
+    # The implicit engine exists only in didInitializeImplicitFlutterEngine;
+    # a registrar taken in didFinishLaunchingWithOptions is nil there.
     registration = (
-        "    if let registrar = self.registrar(forPlugin: \"IosChannels\") {\n"
+        "    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: \"IosChannels\") {\n"
         "      IosChannels.register(with: registrar)\n"
         "    }\n"
     )
-    anchor = re.search(r"(?m)^(\s*)return super\.application\(", text)
+    anchor = re.search(
+        r"(?m)^(\s*)GeneratedPluginRegistrant\.register\(with: engineBridge\.pluginRegistry\)\n",
+        text,
+    )
     if anchor:
-        text = text[: anchor.start()] + registration + text[anchor.start():]
+        text = text[: anchor.end()] + registration + text[anchor.end():]
     else:
-        raise SystemExit("AppDelegate.swift has no super.application return to patch")
+        fallback = (
+            "    if let registrar = self.registrar(forPlugin: \"IosChannels\") {\n"
+            "      IosChannels.register(with: registrar)\n"
+            "    }\n"
+        )
+        anchor = re.search(r"(?m)^(\s*)return super\.application\(", text)
+        if not anchor:
+            raise SystemExit("AppDelegate.swift has no registration anchor to patch")
+        text = text[: anchor.start()] + fallback + text[anchor.start():]
     path.write_text(text)
 
 
