@@ -419,9 +419,21 @@ def patch_project() -> None:
     text = replace_block(text, project_id, project)
 
     # Extension build configurations.
+    # Dart dlsyms part of the C ABI, unreferenced at link time, so
+    # dead-strip drops it despite -force_load; export the whole ABI.
+    exported = "".join(
+        f'"-Wl,-exported_symbol,_{name}", '
+        for name in (
+            "concord_start", "concord_set_platform_host",
+            "concord_init_dart_api", "concord_open",
+            "concord_open_callback", "concord_send", "concord_close",
+            "concord_adopt_fd",
+        )
+    )
     ldflags = (
         '("$(inherited)", "-force_load", "$(SRCROOT)/Frameworks/libconcord.a", '
-        '"-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", '
+        + exported
+        + '"-lc++", "-lresolv", "-lsqlite3", "-framework", "Security", '
         '"-framework", "SystemConfiguration", "-framework", "NetworkExtension", '
         '"-framework", "Network")'
     )

@@ -103,8 +103,12 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/PlugIns/PacketTunnel.appex/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/PlugIns/PacketTunnel.appex/Info.plist" || true
           file "$APP/Runner" "$APP/PlugIns/PacketTunnel.appex/PacketTunnel"
-          nm -gU "$APP/Runner" | grep -E 'concord_(start|open|send|close|adopt)' | head
-          nm -gU "$APP/PlugIns/PacketTunnel.appex/PacketTunnel" | grep -E 'concord_(start|open|send|close|adopt)' | head
+          nm -gU "$APP/Runner" | grep concord_ || true
+          nm -gU "$APP/PlugIns/PacketTunnel.appex/PacketTunnel" | grep concord_ || true
+          for sym in concord_init_dart_api concord_open concord_send concord_close; do
+            nm -gU "$APP/Runner" | grep -q " T _$sym\$" || { echo "MISSING exported symbol _$sym in Runner"; exit 1; }
+          done
+          echo "all Dart FFI symbols exported from Runner"
           grep -A3 networkextension ios/Runner/Runner.entitlements ios/PacketTunnel/PacketTunnel.entitlements
           mkdir -p Payload
           cp -R "$APP" Payload/
