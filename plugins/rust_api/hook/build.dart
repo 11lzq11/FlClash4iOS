@@ -24,11 +24,28 @@ const _cratePath = 'rust';
 
 Map<String, String> _trimmedPathEnvironment(BuildInput input) {
   if (!input.config.buildCodeAssets) return const {};
-  return trimmedPathEnvironment(
+  final env = trimmedPathEnvironment(
     checkoutDir: Directory.fromUri(input.packageRoot.resolve('../..')).path,
     toolchainDir: Directory.fromUri(input.packageRoot.resolve(_cratePath)).path,
     targetTriple: rustTargetTriple(input.config.code),
   );
+  if (input.config.code.targetOS != OS.iOS) return env;
+  // Without a deployment target the C objects build for the SDK version and
+  // reference ___chkstk_darwin, which the iOS 10 link rustc defaults to
+  // cannot resolve. The app's floor is iOS 18.
+  const floor = '-miphoneos-version-min=18.0';
+  return {
+    for (final entry in env.entries)
+      entry.key: switch (entry.key) {
+        'CFLAGS_aarch64_apple_ios' ||
+        'CXXFLAGS_aarch64_apple_ios' =>
+          '${entry.value} $floor',
+        'CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS' =>
+          '${entry.value} -C link-arg=$floor',
+        _ => entry.value,
+      },
+    'IPHONEOS_DEPLOYMENT_TARGET': '18.0',
+  };
 }
 
 // rquickjs runs bindgen on Android, which must load the NDK's libclang; Linux
