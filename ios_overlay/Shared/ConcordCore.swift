@@ -203,22 +203,101 @@ final class ConcordSession {
 
 /// Where the app and the extension meet: the App Group container. The core
 /// home directory and the shared state the Dart side syncs live here.
+///
+/// Signing tools (LCSign and friends) often rewrite the bundle id and the
+/// App Group with it (group.<new bundle id>), or strip the group from the
+/// entitlements entirely, so the group is derived at runtime instead of
+/// hardcoded: the original group first, then group.<base bundle id> where
+/// base is this process's bundle id minus a trailing .PacketTunnel (the
+/// extension derives the same base as the app), plus common suffix
+/// variants. The app also passes its resolved group to the extension in
+/// the tunnel providerConfiguration, which wins over derivation there.
 enum SharedContainer {
-  static let appGroup = "group.com.follow.clash"
+  /// Set by the extension from providerConfiguration before resolving.
+  static var preferredGroup: String?
 
-  static var url: URL? {
-    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
+  private static var cached: (group: String, url: URL)?
+  private static var logged = false
+
+  static var candidates: [String] {
+    var list = ["group.com.follow.clash"]
+    if let own = Bundle.main.bundleIdentifier {
+      var base = own
+      if base.hasSuffix(".PacketTunnel") {
+        base = String(base.dropLast(".PacketTunnel".count))
+      }
+      list += [
+        "group.\(base)",
+        "group.\(own)",
+        "group.\(base).shared",
+        "group.\(base).appgroup",
+      ]
+      // Extension renamed to some other suffix: dropping the last
+      // component still lands on the app's bundle id.
+      if let dot = own.lastIndex(of: ".") {
+        list.append("group.\(own[..<dot])")
+      }
+    }
+    var seen = Set<String>()
+    return list.filter { seen.insert($0).inserted }
   }
+
+  static var resolved: (group: String, url: URL)? {
+    if let cached { return cached }
+    var tries = candidates
+    if let preferredGroup {
+      tries = [preferredGroup] + tries.filter { $0 != preferredGroup }
+    }
+    for group in tries {
+      if let url = FileManager.default
+        .containerURL(forSecurityApplicationGroupIdentifier: group)
+      {
+        cached = (group, url)
+        if !logged {
+          logged = true
+          NSLog("FlClash App Group resolved: \(group) at \(url.path)")
+        }
+        return cached
+      }
+    }
+    if !logged {
+      logged = true
+      NSLog(
+        "FlClash App Group unavailable; tried \(tries.joined(separator: ", ")) "
+          + "for bundle \(Bundle.main.bundleIdentifier ?? "?")")
+    }
+    return nil
+  }
+
+  static var appGroup: String? { resolved?.group }
+
+  static var url: URL? { resolved?.url }
 
   static var homeURL: URL? { url?.appendingPathComponent("home", isDirectory: true) }
 
   static var sharedStateURL: URL? { url?.appendingPathComponent("shared_state.json") }
 
+  /// Degraded home when no App Group is available (signing stripped it):
+  /// the main app keeps its shared state in its own Documents so the UI
+  /// and profile import still work; only starting the VPN needs the
+  /// group, because the extension cannot see this directory.
+  static var fallbackURL: URL? {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("flclash-shared", isDirectory: true)
+  }
+
+  static var writableSharedStateURL: URL? {
+    sharedStateURL ?? fallbackURL?.appendingPathComponent("shared_state.json")
+  }
+
   static func loadSharedState() -> [String: Any]? {
-    guard let sharedStateURL,
-      let data = try? Data(contentsOf: sharedStateURL),
-      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else { return nil }
-    return object
+    for candidate in [sharedStateURL, writableSharedStateURL] {
+      guard let candidate,
+        let data = try? Data(contentsOf: candidate),
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else { continue }
+      return object
+    }
+    return nil
   }
 }

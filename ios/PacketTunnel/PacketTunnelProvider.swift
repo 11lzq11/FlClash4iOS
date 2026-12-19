@@ -60,11 +60,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   }
 
   private func start() throws {
+    if let proto = protocolConfiguration as? NETunnelProviderProtocol,
+      let group = proto.providerConfiguration?["appGroup"] as? String
+    {
+      SharedContainer.preferredGroup = group
+    }
     guard let state = SharedContainer.loadSharedState(),
       let vpn = state["vpnOptions"] as? [String: Any],
       let home = SharedContainer.homeURL
     else {
-      throw ConcordError(message: "no shared state; open FlClash and sync a profile first")
+      throw ConcordError(message: "no shared state in App Group \(SharedContainer.appGroup ?? "unavailable"); open FlClash and sync a profile first")
     }
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     guard ConcordHost.start() else {

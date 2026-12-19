@@ -121,8 +121,11 @@ final class IosChannels: NSObject {
   }
 
   private func syncState(_ json: String) -> String {
-    guard let url = SharedContainer.sharedStateURL else {
-      return "the App Group container is unavailable"
+    // No App Group (signing stripped it) must not kill the dashboard:
+    // keep the state in the app's own Documents and only fail when the
+    // VPN actually needs the extension to read it.
+    guard let url = SharedContainer.writableSharedStateURL else {
+      return "no writable directory for shared state"
     }
     do {
       try FileManager.default.createDirectory(
@@ -202,6 +205,15 @@ final class IosChannels: NSObject {
       return
     }
     proxyRun = false
+    guard SharedContainer.url != nil else {
+      fail(
+        revision: revision,
+        message: "签名缺 App Group 权限，VPN 扩展读不到配置。"
+          + "重签时保留 entitlements 里的 application-groups，"
+          + "主 App 与 PacketTunnel 扩展要用同一个 group")
+      emit()
+      return
+    }
     // The extension core binds the same listeners; stop this process's
     // engine first so the ports are free when the tunnel comes up.
     coreSession()?.callAsync("engine.stop") { _ in }
@@ -213,6 +225,12 @@ final class IosChannels: NSObject {
         return
       }
       manager.isEnabled = true
+      if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
+        let group = SharedContainer.appGroup
+      {
+        proto.providerConfiguration = ["appGroup": group]
+        manager.protocolConfiguration = proto
+      }
       manager.saveToPreferences { [weak self] error in
         guard let self else { return }
         if let error {
@@ -319,8 +337,9 @@ final class IosChannels: NSObject {
       DispatchQueue.main.async {
         guard let self else { return completion(nil) }
         if let existing = managers?.first(where: {
-          ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier
-            == "com.follow.clash.PacketTunnel"
+          let id = ($0.protocolConfiguration as? NETunnelProviderProtocol)?
+            .providerBundleIdentifier
+          return id == Self.extensionBundleId || id == "com.follow.clash.PacketTunnel"
         }) {
           self.manager = existing
           return completion(existing)
@@ -328,7 +347,10 @@ final class IosChannels: NSObject {
         guard create else { return completion(nil) }
         let manager = NETunnelProviderManager()
         let proto = NETunnelProviderProtocol()
-        proto.providerBundleIdentifier = "com.follow.clash.PacketTunnel"
+        proto.providerBundleIdentifier = Self.extensionBundleId
+        if let group = SharedContainer.appGroup {
+          proto.providerConfiguration = ["appGroup": group]
+        }
         proto.serverAddress = "FlClash"
         manager.protocolConfiguration = proto
         manager.localizedDescription = "FlClash"
@@ -336,6 +358,15 @@ final class IosChannels: NSObject {
         completion(manager)
       }
     }
+  }
+
+  /// Signing tools that rewrite the bundle id rename the extension to
+  /// <new id>.PacketTunnel along with it.
+  private static var extensionBundleId: String {
+    if let own = Bundle.main.bundleIdentifier {
+      return "\(own).PacketTunnel"
+    }
+    return "com.follow.clash.PacketTunnel"
   }
 
   private func providerFrame(_ arguments: Any?, result: @escaping FlutterResult) {
