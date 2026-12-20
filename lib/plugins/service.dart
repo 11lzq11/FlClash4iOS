@@ -252,9 +252,14 @@ class Service {
   }
 
   Future<String> syncState(SharedState state) async {
+    // iOS without an App Group streams the home directory to the tunnel
+    // extension over loopback, so the native side needs its real path.
+    final Object arguments = system.isIOS
+        ? {'state': json.encode(state), 'home': await appPath.homeDirPath}
+        : json.encode(state);
     return await methodChannel.invokeMethod<String>(
           'syncState',
-          json.encode(state),
+          arguments,
         ) ??
         '';
   }

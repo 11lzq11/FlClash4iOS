@@ -60,20 +60,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
   }
 
   private func start() throws {
-    if let proto = protocolConfiguration as? NETunnelProviderProtocol,
-      let group = proto.providerConfiguration?["appGroup"] as? String
-    {
+    let providerConfig =
+      (protocolConfiguration as? NETunnelProviderProtocol)?
+      .providerConfiguration
+    if let group = providerConfig?["appGroup"] as? String {
       SharedContainer.preferredGroup = group
     }
-    guard let state = SharedContainer.loadSharedState(),
-      let vpn = state["vpnOptions"] as? [String: Any],
-      let home = SharedContainer.homeURL
-    else {
-      throw ConcordError(message: "no shared state in App Group \(SharedContainer.appGroup ?? "unavailable"); open FlClash and sync a profile first")
+    let (state, home) = try resolveStateAndHome(providerConfig: providerConfig)
+    guard let vpn = state["vpnOptions"] as? [String: Any] else {
+      throw ConcordError(message: "配置不完整：缺 VPN 选项。打开 FlClash 重新选中配置再开 VPN")
     }
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     guard ConcordHost.start() else {
-      throw ConcordError(message: "the core did not start")
+      throw ConcordError(message: "核心起不来。重启手机后再试，还不行把这条报错发我")
     }
     let session = try ConcordSession.open(clientName: "flclash-ios-extension")
     self.session = session
@@ -96,14 +95,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     var pair: [Int32] = [-1, -1]
     guard socketpair(AF_UNIX, SOCK_DGRAM, 0, &pair) == 0 else {
-      throw ConcordError(message: "socketpair failed: \(errno)")
+      throw ConcordError(message: "隧道通道创建失败（\(errno)）。重启手机后再试")
     }
     bridgeFd = pair[1]
     let handle = concord_adopt_fd(pair[0])
     guard handle != 0 else {
       close(pair[1])
       bridgeFd = -1
-      throw ConcordError(message: "the core refused the tunnel descriptor")
+      throw ConcordError(message: "核心拒绝了隧道通道。把这条报错发我")
     }
     let ipv6 = vpn["ipv6"] as? Bool ?? false
     let dnsHijacking = vpn["dnsHijacking"] as? Bool ?? false
@@ -125,6 +124,65 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     _ = try session.call("tun.start", params: params, timeout: 60)
     _ = try? session.call("engine.start", timeout: 30)
     startBridge()
+  }
+
+
+  /// Where the shared state and core home come from, in order: a
+  /// loopback transfer from the app (the no-App-Group path, always
+  /// freshest when present), the App Group, then this container's cache
+  /// from an earlier transfer so a system-side start still works.
+  private func resolveStateAndHome(
+    providerConfig: [String: Any]?
+  ) throws -> (state: [String: Any], home: URL) {
+    let fm = FileManager.default
+    let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first
+    let cacheHome = documents?.appendingPathComponent("home", isDirectory: true)
+    let cacheStateURL = SharedContainer.fallbackURL?
+      .appendingPathComponent("shared_state.json")
+    func cached() -> (state: [String: Any], home: URL)? {
+      guard let cacheHome, let cacheStateURL,
+        fm.fileExists(
+          atPath: cacheHome.appendingPathComponent("config.yaml").path),
+        let data = try? Data(contentsOf: cacheStateURL),
+        let state = try? JSONSerialization.jsonObject(with: data)
+          as? [String: Any]
+      else { return nil }
+      return (state, cacheHome)
+    }
+    if let port = (providerConfig?["transferPort"] as? NSNumber)?.intValue,
+      let token = providerConfig?["transferToken"] as? String,
+      let cacheHome, let cacheStateURL
+    {
+      do {
+        let state = try HomeTransfer.receive(
+          port: port, token: token, into: cacheHome,
+          stateURL: cacheStateURL)
+        return (state, cacheHome)
+      } catch {
+        if let cached = cached() {
+          NSLog(
+            "FlClash tunnel: transfer failed (\(error)); "
+              + "starting from cached home")
+          return cached
+        }
+        throw error
+      }
+    }
+    if let groupHome = SharedContainer.homeURL,
+      let state = SharedContainer.loadSharedState(),
+      fm.fileExists(
+        atPath: groupHome.appendingPathComponent("config.yaml").path)
+    {
+      return (state, groupHome)
+    }
+    if let cached = cached() {
+      NSLog("FlClash tunnel: no app handoff; starting from cached home")
+      return cached
+    }
+    throw ConcordError(
+      message: "还没有配置可启动。打开 FlClash 导入并选中配置，再开 VPN。"
+        + "签名实际授予的 App Group："
+        + SharedContainer.grantedGroupsDescription)
   }
 
   private func mtu(vpn: [String: Any]) -> Int {
