@@ -40,7 +40,7 @@ jobs:
       - name: Build Concord core staticlib for iOS
         working-directory: concord
         env:
-          IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
         run: |
           cargo build -p concord-android --lib --release --target aarch64-apple-ios
           ls -lh target/aarch64-apple-ios/release/libconcord.a
@@ -80,9 +80,9 @@ jobs:
           if-no-files-found: warn
       - name: Build unsigned iOS app
         env:
-          IPHONEOS_DEPLOYMENT_TARGET: '18.0'
-          CFLAGS_aarch64_apple_ios: '-miphoneos-version-min=18.0'
-          CXXFLAGS_aarch64_apple_ios: '-miphoneos-version-min=18.0'
+          IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+          CFLAGS_aarch64_apple_ios: '-miphoneos-version-min=16.0'
+          CXXFLAGS_aarch64_apple_ios: '-miphoneos-version-min=16.0'
         run: |
           flutter pub get
           # flutter build refuses a device build with no Development Team

@@ -21,7 +21,7 @@ PBX = IOS / "Runner.xcodeproj" / "project.pbxproj"
 
 BUNDLE_ID = "com.follow.clash"
 EXT_BUNDLE_ID = "com.follow.clash.PacketTunnel"
-DEPLOYMENT_TARGET = "18.0"
+DEPLOYMENT_TARGET = "16.0"
 
 # Dart dlsyms part of the C ABI, unreferenced at link time, so
 # dead-strip drops it despite -force_load; export the whole ABI.
@@ -244,6 +244,13 @@ def patch_project() -> None:
         text, count = re.subn(
             r"OTHER_LDFLAGS = \([^;]*libconcord\.a[^;]*\);",
             f"OTHER_LDFLAGS = {LDFLAGS};",
+            text,
+        )
+        # The committed project ships a fixed deployment target; keep it in
+        # step with DEPLOYMENT_TARGET so a lower floor reaches the build.
+        text = re.sub(
+            r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;",
+            f"IPHONEOS_DEPLOYMENT_TARGET = {DEPLOYMENT_TARGET};",
             text,
         )
         PBX.write_text(text)

@@ -32,8 +32,8 @@ Map<String, String> _trimmedPathEnvironment(BuildInput input) {
   if (input.config.code.targetOS != OS.iOS) return env;
   // Without a deployment target the C objects build for the SDK version and
   // reference ___chkstk_darwin, which the iOS 10 link rustc defaults to
-  // cannot resolve. The app's floor is iOS 18.
-  const floor = '-miphoneos-version-min=18.0';
+  // cannot resolve. The app's floor is iOS 16.
+  const floor = '-miphoneos-version-min=16.0';
   return {
     for (final entry in env.entries)
       entry.key: switch (entry.key) {
@@ -44,7 +44,7 @@ Map<String, String> _trimmedPathEnvironment(BuildInput input) {
           '${entry.value} -C link-arg=$floor',
         _ => entry.value,
       },
-    'IPHONEOS_DEPLOYMENT_TARGET': '18.0',
+    'IPHONEOS_DEPLOYMENT_TARGET': '16.0',
   };
 }
 
