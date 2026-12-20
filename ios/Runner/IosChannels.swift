@@ -478,18 +478,61 @@ final class IosChannels: NSObject {
   }
 
   private func extractAsset(asset: String, path: String) -> Bool {
-    guard let source = Bundle.main.path(forResource: "flutter_assets/\(asset)", ofType: nil)
-    else { return false }
+    // Flutter assets live in Frameworks/App.framework/flutter_assets,
+    // not at the app bundle root.
+    let fm = FileManager.default
+    let appBundle = Bundle.main.bundleURL
+    var candidates: [String] = [
+      appBundle.appendingPathComponent(
+        "Frameworks/App.framework/flutter_assets/\(asset)").path,
+      appBundle.appendingPathComponent("flutter_assets/\(asset)").path,
+    ]
+    if let appFramework = Bundle(
+      path: appBundle.appendingPathComponent("Frameworks/App.framework").path),
+      let found = appFramework.path(
+        forResource: "flutter_assets/\(asset)", ofType: nil)
+    {
+      candidates.append(found)
+    }
+    if let found = Bundle.main.path(
+      forResource: "flutter_assets/\(asset)", ofType: nil)
+    {
+      candidates.append(found)
+    }
+    guard let source = candidates.first(where: { fm.fileExists(atPath: $0) })
+    else {
+      NSLog(
+        "FlClash extractAsset: \(asset) not found, tried "
+          + candidates.joined(separator: ", "))
+      return false
+    }
     do {
-      try FileManager.default.createDirectory(
+      let sourceSize =
+        (try fm.attributesOfItem(atPath: source)[.size] as? NSNumber)?
+        .int64Value ?? 0
+      guard sourceSize > 0 else {
+        NSLog("FlClash extractAsset: \(source) is empty")
+        return false
+      }
+      try fm.createDirectory(
         at: URL(fileURLWithPath: path).deletingLastPathComponent(),
         withIntermediateDirectories: true)
-      if FileManager.default.fileExists(atPath: path) {
-        try FileManager.default.removeItem(atPath: path)
+      if fm.fileExists(atPath: path) {
+        try fm.removeItem(atPath: path)
       }
-      try FileManager.default.copyItem(atPath: source, toPath: path)
+      try fm.copyItem(atPath: source, toPath: path)
+      let copiedSize =
+        (try fm.attributesOfItem(atPath: path)[.size] as? NSNumber)?
+        .int64Value ?? 0
+      guard copiedSize == sourceSize else {
+        NSLog(
+          "FlClash extractAsset: copied \(copiedSize) of \(sourceSize) bytes"
+            + " for \(asset)")
+        return false
+      }
       return true
     } catch {
+      NSLog("FlClash extractAsset failed for \(asset): \(error)")
       return false
     }
   }

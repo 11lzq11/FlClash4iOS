@@ -303,7 +303,10 @@ void _applySnifferAndMitm(
   Map<dynamic, dynamic> tun,
 ) {
   final realPatchConfig = data.realPatchConfig;
-  rawConfig['geo-auto-update'] = realPatchConfig.geoAutoUpdate;
+  // iOS seeds geo data from the bundle; core-side auto update only
+  // re-downloads it direct from GitHub and fails noisily there.
+  rawConfig['geo-auto-update'] =
+      Platform.isIOS ? false : realPatchConfig.geoAutoUpdate;
   rawConfig['geo-update-interval'] = realPatchConfig.geoUpdateInterval;
   final snifferOverride = data.overrides.sniffer.overrideJson(
     data.overrides.snifferOverrideKeys,

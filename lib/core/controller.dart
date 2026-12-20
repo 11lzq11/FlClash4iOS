@@ -38,23 +38,35 @@ extension type CoreController._(CoreBackend _backend) implements CoreBackend {
   static Future<void> initGeo() async {
     final homePath = await appPath.homeDirPath;
     const geoFileNameList = [MMDB, GEOSITE];
+    const minGeoBytes = 1024 * 1024;
     try {
       for (final geoFileName in geoFileNameList) {
         final geoFile = File(join(homePath, geoFileName));
-        final isExists = await geoFile.exists();
-        if (isExists) {
+        if (await geoFile.exists() &&
+            await geoFile.length() >= minGeoBytes) {
           continue;
         }
         final asset = 'assets/data/$geoFileName';
         // rootBundle inflates the asset on the platform thread, which Android
         // shares with the UI: the files stall frames for over 100 ms.
+        var seeded = false;
         if (app case final app?) {
-          await app.extractAsset(asset, geoFile.path);
-          continue;
+          seeded = await app.extractAsset(asset, geoFile.path);
         }
-        final data = await rootBundle.load(asset);
-        final List<int> bytes = data.buffer.asUint8List();
-        await geoFile.writeAsBytes(bytes, flush: true);
+        if (!seeded ||
+            !await geoFile.exists() ||
+            await geoFile.length() < minGeoBytes) {
+          final data = await rootBundle.load(asset);
+          final List<int> bytes = data.buffer.asUint8List();
+          await geoFile.writeAsBytes(bytes, flush: true);
+        }
+        if (!await geoFile.exists() ||
+            await geoFile.length() < minGeoBytes) {
+          commonPrint.log(
+            'Geo data $geoFileName could not be seeded into home',
+            logLevel: LogLevel.error,
+          );
+        }
       }
     } catch (e) {
       commonPrint.log(
