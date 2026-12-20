@@ -2,24 +2,25 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/method.dart';
-import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'app.dart';
-import 'core.dart';
 import 'route_state.dart';
 
 enum ProbePhase { empty, probing, fresh, failed }
 
+typedef ProbeKept<V> = ({V value, String route});
+
 @immutable
 class ProbeEntry<V> {
-  const ProbeEntry({required this.phase, this.value, this.stamp});
+  const ProbeEntry({required this.phase, this.value, this.stamp, this.kept});
 
   final ProbePhase phase;
   final V? value;
   final RouteStamp? stamp;
+  final ProbeKept<V>? kept;
 
   bool get isLoading => phase == ProbePhase.probing;
 
@@ -28,10 +29,11 @@ class ProbeEntry<V> {
       other is ProbeEntry<V> &&
       other.phase == phase &&
       other.value == value &&
-      other.stamp == stamp;
+      other.stamp == stamp &&
+      other.kept == kept;
 
   @override
-  int get hashCode => Object.hash(phase, value, stamp);
+  int get hashCode => Object.hash(phase, value, stamp, kept);
 }
 
 @immutable
@@ -64,35 +66,40 @@ class ProbeAnswer<V> {
     this.value,
     this.coreEpoch,
     this.routeVersion,
-    this.hits = const [],
+    this.route,
+    this.timedOut = false,
   });
 
   final V? value;
+  final String? route;
   final int? coreEpoch;
   final int? routeVersion;
-  final List<RouteHit> hits;
+  final bool timedOut;
 }
 
 /// Keeps one answer per target and only ever shows one that still describes
-/// the current route. A new route version only asks again for the answers
-/// whose exits the Core finds moved, and a target asked on its own waits out
+/// the current route. An ask for a new route version or a new watcher waits out
 /// [throttleDuration] since its last probe. State changes are deferred to a
 /// microtask, so a widget may watch a target from its build.
 mixin RoutedProbe<K, V>
     on AnyNotifier<RoutedProbeState<K, V>, RoutedProbeState<K, V>> {
+  static const _recheckDelays = [
+    Duration(minutes: 1),
+    Duration(minutes: 2),
+    Duration(minutes: 5),
+  ];
+
   final Map<K, int> _watchers = {};
-  final Map<K, _Due> _due = {};
+  final Map<K, _Ask> _due = {};
   final Map<K, int> _inFlight = {};
   int _runs = 0;
   final Map<K, RouteState> _staleUnder = {};
-  final Set<K> _unverified = {};
-  final Map<K, ProbeEntry<V>> _landed = {};
   final Map<K, Timer> _cooling = {};
+  final Map<K, ({RouteStamp stamp, int step})> _failures = {};
+  final Map<K, Timer> _retries = {};
+  final Map<K, int> _launchPicks = {};
   bool _scheduled = false;
-  bool _verifying = false;
-  bool _reverify = false;
   Timer? _settle;
-  Duration _settleLength = Duration.zero;
   RouteState _route = const RouteState();
 
   /// May also answer targets it was not asked for; a fresh one of those is
@@ -104,7 +111,7 @@ mixin RoutedProbe<K, V>
   bool isFailure(V value) => false;
 
   @protected
-  Duration get settleDuration => probeSettleDuration;
+  bool get recheckFailures => false;
 
   @protected
   Duration get moveSettleDuration => probeMoveSettleDuration;
@@ -113,34 +120,35 @@ mixin RoutedProbe<K, V>
   Duration get throttleDuration => probeThrottleDuration;
 
   @protected
-  bool supersedeOnRouteVersion(K target) => false;
-
-  @protected
-  Future<RouteCheck> checkRoutes(List<List<RouteHit>> routes) => ref
-      .read(coreHandlerProvider)
-      .checkRoutes(CheckRoutesParams(routes: routes));
+  Duration get confirmDelay => probeConfirmDelay;
 
   @protected
   RoutedProbeState<K, V> buildProbe() {
     ref.onDispose(() {
       _settle?.cancel();
       _settle = null;
-      for (final timer in _cooling.values) {
+      for (final timer in [..._cooling.values, ..._retries.values]) {
         timer.cancel();
       }
       _cooling.clear();
+      _retries.clear();
     });
     _route = ref.read(routeTrackerProvider);
     ref.listen(routeTrackerProvider, _onRoute);
     ref.listen(appVisibleProvider, (_, visible) {
-      if (!visible) {
-        return;
+      if (recheckFailures) {
+        for (final MapEntry(key: target, value: failure) in _failures.entries) {
+          if (!visible) {
+            _retries.remove(target)?.cancel();
+            if (_due[target]?.keepsEntry ?? false) _due.remove(target);
+          } else if (!_inFlight.containsKey(target) &&
+              !_due.containsKey(target)) {
+            _armRetry(target, failure.step);
+          }
+        }
       }
-      if (_due.isNotEmpty) {
+      if (visible && _due.isNotEmpty) {
         _schedule();
-      }
-      if (_unverified.isNotEmpty) {
-        unawaited(_verify());
       }
     });
     return RoutedProbeState<K, V>();
@@ -155,9 +163,8 @@ mixin RoutedProbe<K, V>
     if (_watchers.length == 1) {
       ref.read(routeTrackerProvider.notifier).attach();
     }
-    if (_entryOf(target).phase != ProbePhase.fresh &&
-        !_landed.containsKey(target)) {
-      _mark(target);
+    if (_entryOf(target).phase != ProbePhase.fresh) {
+      _mark(target, _Ask.watch);
     }
   }
 
@@ -171,9 +178,15 @@ mixin RoutedProbe<K, V>
       return;
     }
     _watchers.remove(target);
+    _failures.remove(target);
+    _launchPicks.remove(target);
+    final retry = _retries.remove(target);
+    retry?.cancel();
     final due = _due[target];
-    if (due != null && !due.forced) {
+    if (due != null && due != _Ask.refresh) {
       _due.remove(target);
+    }
+    if (retry != null || due != null && due != _Ask.refresh) {
       scheduleMicrotask(() => _forget(target));
     }
     if (_watchers.isEmpty && ref.mounted) {
@@ -188,7 +201,6 @@ mixin RoutedProbe<K, V>
         _watchers.containsKey(target) ||
         _due.containsKey(target) ||
         _inFlight.containsKey(target) ||
-        _landed.containsKey(target) ||
         !_entryOf(target).isLoading) {
       return;
     }
@@ -200,24 +212,25 @@ mixin RoutedProbe<K, V>
   /// the answer lands in the cache and stays until the route moves.
   void refresh(Iterable<K> targets) {
     for (final target in targets) {
-      _mark(target, keepValue: true, forced: true);
+      _mark(target, _Ask.refresh);
     }
   }
 
   ProbeEntry<V> _entryOf(K target) => state.entryOf(target);
 
-  void _mark(K target, {bool keepValue = false, bool forced = false}) {
+  void _mark(K target, _Ask ask) {
     if (_inFlight.containsKey(target)) {
       return;
     }
-    final previous = _due[target];
-    _due[target] = (
-      keepValue: keepValue || (previous?.keepValue ?? false),
-      forced: forced || (previous?.forced ?? false),
-      supersede: previous?.supersede ?? false,
-      settle: false,
-    );
+    _queue(target, ask);
     _schedule();
+  }
+
+  void _queue(K target, _Ask ask) {
+    final waiting = _due[target];
+    if (waiting == null || waiting.index < ask.index) {
+      _due[target] = ask;
+    }
   }
 
   void _schedule() {
@@ -235,26 +248,40 @@ mixin RoutedProbe<K, V>
     }
     final route = _route;
     final targets = <K>[];
+    final cooled = <K>[];
     final entries = Map<K, ProbeEntry<V>>.of(state.entries);
-    final waiting = <K, _Due>{};
+    final waiting = <K, _Ask>{};
     for (final MapEntry(key: target, value: due) in _due.entries) {
-      final wanted = due.forced || _watchers.containsKey(target);
-      if (!wanted || (_inFlight.containsKey(target) && !due.supersede)) {
+      final wanted = due == _Ask.refresh || _watchers.containsKey(target);
+      if (!wanted || (_inFlight.containsKey(target) && !due.overtakes)) {
         continue;
       }
       final throttled =
-          !due.forced && !due.supersede && _cooling.containsKey(target);
-      if ((due.settle && _settle != null) || throttled) {
+          due.throttled &&
+          _cooling.containsKey(target) &&
+          _launchPicks[target] == route.picks;
+      if ((due.settles && _settle != null) || throttled) {
         waiting[target] = due;
         continue;
       }
       targets.add(target);
-      _landed.remove(target);
-      _unverified.remove(target);
-      entries[target] = ProbeEntry(
-        phase: ProbePhase.probing,
-        value: due.keepValue ? entries[target]?.value : null,
-      );
+      _retries.remove(target)?.cancel();
+      _launchPicks[target] = route.picks;
+      if (due != _Ask.confirm) cooled.add(target);
+      final entry = entries[target];
+      if (!due.keepsEntry) {
+        entries[target] = ProbeEntry(
+          phase: ProbePhase.probing,
+          value: due.keepsValue ? entry?.value : null,
+          kept: due == _Ask.move ? entry?.kept : null,
+        );
+      } else if (entry?.kept != null) {
+        entries[target] = ProbeEntry(
+          phase: entry!.phase,
+          value: entry.value,
+          stamp: entry.stamp,
+        );
+      }
     }
     _due
       ..clear()
@@ -266,6 +293,8 @@ mixin RoutedProbe<K, V>
     final run = ++_runs;
     for (final target in targets) {
       _inFlight[target] = run;
+    }
+    for (final target in cooled) {
       _cool(target);
     }
     for (final target in targets) {
@@ -306,24 +335,26 @@ mixin RoutedProbe<K, V>
     final answer = answers[target] ?? const ProbeAnswer();
     final stamp = _stampOf(answer, route);
     if (!current.synced || current.hasMovedSince(stamp)) {
-      // Stale twice under one route: the Core and host disagree, stop asking.
+      // Stale twice under one route: the Core and host disagree.
       if (_staleUnder[target] != current) {
         _staleUnder[target] = current;
         _invalidate(target, entries);
       } else if (_watchers.containsKey(target)) {
-        entries[target] = ProbeEntry(phase: ProbePhase.failed, stamp: stamp);
+        _show(
+          target,
+          ProbeEntry(phase: ProbePhase.failed, stamp: stamp),
+          entries,
+          timedOut: true,
+        );
       } else {
         entries.remove(target);
       }
+    } else if (stamp.routeVersion != current.routeVersion) {
+      _reprobe(target, entries);
     } else {
       _staleUnder.remove(target);
-      final settled = _settledEntry(answer.value, stamp);
-      if (stamp.routeVersion == current.routeVersion) {
-        entries[target] = settled;
-      } else {
-        _landed[target] = settled;
-        _unverified.add(target);
-      }
+      final settled = _settledEntry(answer, stamp);
+      _show(target, settled, entries, timedOut: answer.timedOut);
     }
     for (final MapEntry(key: other, value: answer) in answers.entries) {
       final value = answer.value;
@@ -336,12 +367,10 @@ mixin RoutedProbe<K, V>
       }
       _inFlight.remove(other);
       _due.remove(other);
-      _landed.remove(other);
-      _unverified.remove(other);
-      entries[other] = ProbeEntry(
-        phase: ProbePhase.fresh,
-        value: value,
-        stamp: stamp,
+      _show(
+        other,
+        ProbeEntry(phase: ProbePhase.fresh, value: value, stamp: stamp),
+        entries,
       );
     }
     state = RoutedProbeState(entries);
@@ -351,18 +380,78 @@ mixin RoutedProbe<K, V>
     if (_due.isNotEmpty) {
       _schedule();
     }
-    if (_landed.isNotEmpty) {
-      unawaited(_verify());
-    }
   }
 
-  ProbeEntry<V> _settledEntry(V? value, RouteStamp stamp) {
-    final failed = value == null || isFailure(value);
+  ProbeEntry<V> _settledEntry(ProbeAnswer<V> answer, RouteStamp stamp) {
+    final ProbeAnswer(:value, :route) = answer;
+    if (value == null || isFailure(value)) {
+      return ProbeEntry(phase: ProbePhase.failed, value: value, stamp: stamp);
+    }
     return ProbeEntry(
-      phase: failed ? ProbePhase.failed : ProbePhase.fresh,
+      phase: ProbePhase.fresh,
       value: value,
       stamp: stamp,
+      kept: route == null ? null : (value: value, route: route),
     );
+  }
+
+  /// A failure back before its deadline may be the route settling or a
+  /// connection something else closed, so it shows once a second one through
+  /// the same route version agrees.
+  void _show(
+    K target,
+    ProbeEntry<V> entry,
+    Map<K, ProbeEntry<V>> entries, {
+    bool timedOut = false,
+  }) {
+    _retries.remove(target)?.cancel();
+    if (entry.phase != ProbePhase.failed) {
+      _failures.remove(target);
+      entries[target] = entry;
+      return;
+    }
+    if (!_watchers.containsKey(target)) {
+      entries[target] = entry;
+      return;
+    }
+    final previous = _failures[target];
+    final stamp = entry.stamp!;
+    final agrees =
+        previous != null && previous.stamp.routeVersion == stamp.routeVersion;
+    // Step zero waits for confirmation. A displayed failure advances to its next check.
+    var step = 0;
+    if (timedOut || agrees) {
+      entries[target] = entry;
+      step = agrees ? min(previous.step + 1, _recheckDelays.length) : 1;
+    }
+    _failures[target] = (stamp: stamp, step: step);
+    _armRetry(target, step);
+  }
+
+  void _armRetry(K target, int step) {
+    final retry = step == 0 ? _Ask.confirm : _Ask.recheck;
+    if (retry == _Ask.recheck && !recheckFailures) return;
+    if (recheckFailures && !ref.read(appVisibleProvider)) return;
+    final delay = retry == _Ask.confirm
+        ? confirmDelay
+        : _recheckDelays[step - 1];
+    _retries[target] = Timer(delay, () => _retry(target, retry));
+  }
+
+  void _retry(K target, _Ask retry) {
+    _retries.remove(target);
+    if (!ref.mounted ||
+        !_watchers.containsKey(target) ||
+        _inFlight.containsKey(target)) {
+      return;
+    }
+    _queue(target, retry);
+    _schedule();
+  }
+
+  void _forgetFailures(K target) {
+    _failures.remove(target);
+    _retries.remove(target)?.cancel();
   }
 
   RouteStamp _stampOf(ProbeAnswer<V> answer, RouteState route) => RouteStamp(
@@ -370,178 +459,68 @@ mixin RoutedProbe<K, V>
     routeVersion: answer.routeVersion ?? route.routeVersion,
     hostEpoch: route.hostEpoch,
     proxied: route.proxied,
-    hits: answer.hits,
   );
 
   void _onRoute(RouteState? previous, RouteState next) {
     _route = next;
     final entries = Map<K, ProbeEntry<V>>.of(state.entries);
     final resumed = previous != null && next.resumes != previous.resumes;
+    final picked = previous != null && next.picks != previous.picks;
     final moved =
         previous != null &&
         (next.coreEpoch != previous.coreEpoch ||
             next.hostEpoch != previous.hostEpoch ||
             next.proxied != previous.proxied);
-    for (final MapEntry(key: target, value: landed) in {..._landed}.entries) {
-      if (next.hasMovedSince(landed.stamp!)) {
+    if (moved) {
+      for (final target in {..._watchers.keys, ...entries.keys}) {
         _invalidate(target, entries);
       }
-    }
-    for (final MapEntry(key: target, value: entry) in state.entries.entries) {
-      if (_inFlight.containsKey(target)) {
-        if (moved ||
-            (previous != null &&
-                next.routeVersion != previous.routeVersion &&
-                supersedeOnRouteVersion(target))) {
-          _invalidate(target, entries);
+    } else {
+      if (picked) {
+        // The user's own switch is no churn: asked now, once past the throttle.
+        _settle?.cancel();
+        _settle = null;
+        final failed = [
+          for (final MapEntry(:key, :value) in state.entries.entries)
+            if (value.phase == ProbePhase.failed) key,
+        ];
+        for (final target in {..._retries.keys, ..._inFlight.keys, ...failed}) {
+          if (_watchers.containsKey(target)) {
+            _forgetFailures(target);
+            _queue(target, _Ask.pick);
+          }
         }
-        continue;
       }
-      final stamp = entry.stamp;
-      if (stamp == null) {
-        continue;
+      for (final MapEntry(key: target, value: entry) in state.entries.entries) {
+        final stamp = entry.stamp;
+        if (stamp == null || _inFlight.containsKey(target)) {
+          continue;
+        }
+        if (stamp.routeVersion != next.routeVersion) {
+          _reprobe(target, entries);
+        } else if (resumed &&
+            entry.phase == ProbePhase.failed &&
+            _watchers.containsKey(target)) {
+          _queue(target, _Ask.watch);
+        }
       }
-      if (next.hasMovedSince(stamp)) {
-        _invalidate(target, entries);
-      } else if (resumed &&
-          entry.phase == ProbePhase.failed &&
-          _watchers.containsKey(target)) {
-        _due[target] = (
-          keepValue: false,
-          forced: false,
-          supersede: false,
-          settle: false,
-        );
-      } else if (stamp.routeVersion != next.routeVersion) {
-        _unverified.add(target);
-      }
-    }
-    if (moved && _settle != null) {
-      _settleWithin(moveSettleDuration);
-    }
-    if (_unverified.isNotEmpty) {
-      _settleWithin(settleDuration);
     }
     if (!mapEquals(entries, state.entries)) {
       state = RoutedProbeState(entries);
     }
     if (_due.isNotEmpty) {
       _schedule();
-    }
-  }
-
-  /// Answers the route moved under are checked in one call once it settles,
-  /// except a fresh landing, which is held back until its own check.
-  Future<void> _verify() async {
-    if (_verifying) {
-      _reverify = true;
-      return;
-    }
-    if (!ref.mounted || !_route.live || !ref.read(appVisibleProvider)) {
-      return;
-    }
-    final stamps = <K, RouteStamp>{};
-    for (final target in {..._unverified}) {
-      final landed = _landed.containsKey(target);
-      if (!landed && _settle != null) {
-        continue;
-      }
-      _unverified.remove(target);
-      final stamp = (_landed[target] ?? state.entries[target])?.stamp;
-      if (stamp != null && !_inFlight.containsKey(target)) {
-        stamps[target] = stamp;
-      }
-    }
-    if (stamps.isEmpty) {
-      return;
-    }
-    _verifying = true;
-    _reverify = false;
-    RouteCheck? check;
-    try {
-      check = await checkRoutes([
-        for (final stamp in stamps.values) stamp.hits,
-      ]);
-    } catch (error) {
-      commonPrint.log(
-        'route check failed: $error',
-        logLevel: coreFailureLogLevel(error),
-      );
-    } finally {
-      _verifying = false;
-    }
-    if (!ref.mounted) {
-      return;
-    }
-    final current = _route;
-    final entries = Map<K, ProbeEntry<V>>.of(state.entries);
-    for (final (index, MapEntry(key: target, value: stamp))
-        in stamps.entries.indexed) {
-      final entry = _landed[target] ?? entries[target];
-      if (entry == null ||
-          entry.stamp != stamp ||
-          _inFlight.containsKey(target)) {
-        continue;
-      }
-      _landed.remove(target);
-      if (current.hasMovedSince(stamp)) {
-        _invalidate(target, entries);
-        continue;
-      }
-      final held =
-          check != null &&
-          check.coreEpoch == stamp.coreEpoch &&
-          index < check.held.length &&
-          check.held[index];
-      if (!held) {
-        _reprobe(target, entries);
-        continue;
-      }
-      final verified = stamp.verifiedAt(
-        max(stamp.routeVersion, check.routeVersion),
-      );
-      entries[target] = ProbeEntry(
-        phase: entry.phase,
-        value: entry.value,
-        stamp: verified,
-      );
-      if (verified.routeVersion != current.routeVersion &&
-          verified.routeVersion > stamp.routeVersion) {
-        _unverified.add(target);
-      }
-    }
-    if (!mapEquals(entries, state.entries)) {
-      state = RoutedProbeState(entries);
-    }
-    if (check != null &&
-        (check.coreEpoch > current.coreEpoch ||
-            check.routeVersion > current.routeVersion)) {
-      ref.read(routeTrackerProvider.notifier).resync();
-    }
-    if (_due.isNotEmpty) {
-      _schedule();
-    }
-    if (_reverify) {
-      unawaited(_verify());
-    } else if (_unverified.isNotEmpty) {
-      _settleWithin(settleDuration);
     }
   }
 
   /// Nothing made before a move stands, so the question waits for the
   /// route to settle and then overtakes any probe still out.
   void _invalidate(K target, Map<K, ProbeEntry<V>> entries) {
-    _landed.remove(target);
-    _unverified.remove(target);
+    _forgetFailures(target);
     if (_watchers.containsKey(target)) {
       entries[target] = ProbeEntry(phase: ProbePhase.probing);
-      _due[target] = (
-        keepValue: false,
-        forced: false,
-        supersede: true,
-        settle: true,
-      );
-      _settleWithin(moveSettleDuration);
+      _queue(target, _Ask.reset);
+      _settle ??= Timer(moveSettleDuration, _settled);
     } else {
       _inFlight.remove(target);
       entries.remove(target);
@@ -549,40 +528,49 @@ mixin RoutedProbe<K, V>
   }
 
   void _reprobe(K target, Map<K, ProbeEntry<V>> entries) {
+    _forgetFailures(target);
     if (_watchers.containsKey(target)) {
-      entries[target] = ProbeEntry(phase: ProbePhase.probing);
-      _due[target] = (
-        keepValue: false,
-        forced: false,
-        supersede: false,
-        settle: false,
+      entries[target] = ProbeEntry(
+        phase: ProbePhase.probing,
+        kept: entries[target]?.kept,
       );
+      _queue(target, _Ask.move);
+      _settle ??= Timer(moveSettleDuration, _settled);
     } else {
       entries.remove(target);
     }
   }
 
-  void _settleWithin(Duration duration) {
-    if (_settle != null && _settleLength <= duration) {
-      return;
-    }
-    _settle?.cancel();
-    _settleLength = duration;
-    _settle = Timer(duration, _settled);
-  }
-
   void _settled() {
     _settle = null;
-    if (!ref.mounted) {
-      return;
-    }
-    if (_unverified.isNotEmpty) {
-      unawaited(_verify());
-    }
-    if (_due.isNotEmpty) {
+    if (ref.mounted && _due.isNotEmpty) {
       _schedule();
     }
   }
 }
 
-typedef _Due = ({bool keepValue, bool forced, bool supersede, bool settle});
+/// Why a target is asked, lowest first: an ask already waiting gives way
+/// only to a higher one.
+enum _Ask {
+  watch(throttled: true),
+  recheck(throttled: true, keepsEntry: true),
+  confirm(keepsEntry: true),
+  move(throttled: true, settles: true),
+  reset(settles: true, overtakes: true),
+  pick(overtakes: true, keepsValue: true),
+  refresh(keepsValue: true);
+
+  const _Ask({
+    this.throttled = false,
+    this.settles = false,
+    this.overtakes = false,
+    this.keepsValue = false,
+    this.keepsEntry = false,
+  });
+
+  final bool throttled;
+  final bool settles;
+  final bool overtakes;
+  final bool keepsValue;
+  final bool keepsEntry;
+}

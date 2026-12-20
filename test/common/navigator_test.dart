@@ -266,8 +266,11 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pump();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 10));
       expect(cardClips(), hasLength(2));
+
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(cardClips(), hasLength(1));
 
       await tester.pumpAndSettle();
       expect(cardClips(), isEmpty);
@@ -362,7 +365,7 @@ void main() {
     });
   });
 
-  group('whenRouteUncovered', () {
+  group('whenRouteSettled', () {
     testWidgets('waits for the page above to finish leaving', (tester) async {
       setViewWidth(400);
       await pumpHost(tester);
@@ -376,7 +379,7 @@ void main() {
 
       Navigator.of(tester.element(find.text('top'))).pop();
       var uncovered = false;
-      unawaited(whenRouteUncovered(pageContext).then((_) => uncovered = true));
+      unawaited(whenRouteSettled(pageContext).then((_) => uncovered = true));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 

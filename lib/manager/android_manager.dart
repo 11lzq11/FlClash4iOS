@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/common/launch.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -30,6 +29,14 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
     ) {
       app?.updateExcludeFromRecents(next);
     }, fireImmediately: true);
+    ref.listenManual(appSettingProvider.select((state) => state.autoLaunch), (
+      prev,
+      next,
+    ) {
+      if (prev != next) {
+        unawaited(autoLaunch?.updateStatus(next));
+      }
+    });
     ref.listenManual(loadedLocaleProvider, (prev, next) {
       if (prev != null && prev != next && !safeModeBuild) {
         app?.initShortcuts();
@@ -40,17 +47,32 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
         debouncer.call(FunctionTag.saveSharedFile, () async {
           await preferences.saveShareState(next);
         }, duration: const Duration(seconds: 1));
-        // Android's service reads the setup params from the preferences;
-        // the iOS Network Extension has only what is synced.
-        final synced = system.isIOS ? next : next.needSyncSharedState;
-        final previous = system.isIOS ? prev : prev?.needSyncSharedState;
-        if (previous != synced) {
-          service?.syncState(synced);
-        }
+        service?.syncState(next);
       }
     });
+    ref.listenManual(
+      appSettingProvider.select((state) => state.trafficStatistics),
+      (_, next) => _setUsageRecording(next),
+      fireImmediately: true,
+    );
+    ref.read(setupActionProvider.notifier).observeService();
     service?.addListener(this);
     app?.onPackagesChanged = _reloadPackages;
+  }
+
+  /// What a close kept is stored once the service has answered it.
+  void _setUsageRecording(bool on) {
+    service?.setUsageRecording(on).then(
+      (_) {
+        if (mounted) {
+          ref.read(usageActionProvider.notifier).collect();
+        }
+      },
+      onError: (Object error) => commonPrint.log(
+        'usage recording not switched: ${compactError(error)}',
+        logLevel: LogLevel.warning,
+      ),
+    );
   }
 
   /// A reload reads every installed app's label, and a round of store updates
@@ -76,16 +98,31 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
     super.dispose();
   }
 
+  /// An app that is away stores what has piled up when it is back.
   @override
-  void onServiceEvent(CoreEvent event) {
-    coreEventManager.sendEvent(event);
-    super.onServiceEvent(event);
+  void onUsageKept() {
+    if (ref.read(appVisibleProvider)) {
+      unawaited(ref.read(usageActionProvider.notifier).storeKept());
+    }
+    super.onUsageKept();
   }
 
   @override
-  void onServiceStopped() {
-    unawaited(ref.read(setupActionProvider.notifier).setRunning(false));
-    super.onServiceStopped();
+  Future<bool> onServiceStart() async {
+    final taken = await ref
+        .read(setupActionProvider.notifier)
+        .takeServiceStart();
+    if (taken) unawaited(app?.tip(currentAppLocalizations.startVpn));
+    return taken;
+  }
+
+  @override
+  void onServiceStopped(int revision, [int? control]) {
+    unawaited(
+      ref
+          .read(setupActionProvider.notifier)
+          .resetTrafficOnServiceStop(revision, control),
+    );
   }
 
   @override

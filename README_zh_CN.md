@@ -1,143 +1,135 @@
 <div align="center">
 
-<img src="assets/images/icon.png" alt="FlClash for iOS" width="108" style="border-radius: 24px; box-shadow: 0 6px 24px rgba(0,0,0,0.12);">
+<img src="assets/images/icon.png" alt="FlClash" width="88">
 
-# FlClash for iOS
+# FlClash
 
-### 专为 iOS 深度定制的新一代高性能代理客户端
-
-基于 **Mihomo (Clash.Meta)** 核心与 **Flutter** 现代化架构，纯净开源、无广告、极速低耗、丝滑质感。
+基于 Concord 内核的多平台代理客户端，简单易用，开源无广告。
 
 [English](README.md) · **简体中文**
 
-<br/>
+[![Release](https://img.shields.io/github/v/release/concord-net/FlClash?style=flat-square&label=release)](https://github.com/concord-net/FlClash/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/concord-net/FlClash/total?style=flat-square&logo=github)](https://github.com/concord-net/FlClash/releases)
+[![License](https://img.shields.io/github/license/concord-net/FlClash?style=flat-square)](LICENSE)
+[![Telegram](https://img.shields.io/badge/Telegram-channel-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/FlClash)
 
-[![Platform](https://img.shields.io/badge/Platform-iOS%2015.0%2B-007AFF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Sunny-qwe/FlClash-iOS)
-[![Arch](https://img.shields.io/badge/Arch-arm64-black?style=for-the-badge)](https://github.com/Sunny-qwe/FlClash-iOS)
-[![LiveContainer](https://img.shields.io/badge/LiveContainer-Compatible-34C759?style=for-the-badge&logo=apple)](https://github.com/Sunny-qwe/FlClash-iOS)
-[![TrollStore](https://img.shields.io/badge/TrollStore-Supported-FF9500?style=for-the-badge&logo=apple)](https://github.com/Sunny-qwe/FlClash-iOS)
-[![License](https://img.shields.io/badge/License-GPL--3.0-orange?style=for-the-badge)](LICENSE)
+[官网](https://concord-net.github.io/FlClash/zh) · [下载](#下载) · [更新日志](CHANGELOG.md) · [从源码构建](#从源码构建)
 
-<br/>
+</div>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="snapshots/preview-dark.png">
-    <img alt="FlClash for iOS" src="snapshots/preview.png" width="94%" style="border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.12);">
+    <img alt="FlClash 在 MacBook 与手机上的仪表盘" src="snapshots/preview.png" width="92%">
   </picture>
 </p>
 
-[📱 界面展示](#-界面展示) · [✨ 核心特性](#-核心特性) · [📥 安装指南](#-安装指南) · [🌐 协议支持](#-全协议支持矩阵) · [🛠️ 编译与打包](#️-云端自动构建-cicd)
+## 功能
 
-</div>
+- **一个应用覆盖 Android、Windows、macOS 和 Linux**，桌面端同时提供 x64 与 ARM64 版本。
+- **Concord 内核**：规则分流、代理组、延迟测试、系统代理与 TUN 模式。
+- **配置管理**：通过订阅链接或文件导入配置，内置编辑器，支持覆写脚本以及自定义规则、代理和代理组。
+- **实时查看**连接、请求、DNS 查询和日志。
+- **Material You 设计，融合 Apple 式交互**：支持动态取色、浅色与深色主题，连续曲率圆角，弹出面板可在几档高度间吸附，布局随屏幕从手机到桌面自适应；界面组件来自 [prism_ui](https://github.com/chen08209/prism_ui)。
+- **备份与恢复**：通过 WebDAV 或本地文件。
+- **平台细节**：Android 上有快捷设置磁贴、分应用代理和 Android TV 支持；桌面端有托盘菜单和全局快捷键。
+- **开源无广告**，以 GPL-3.0 协议发布。
 
----
+## 下载
 
-## 📱 界面展示
+从 [GitHub Releases](https://github.com/concord-net/FlClash/releases/latest) 获取最新版本，或打开
+[官网](https://concord-net.github.io/FlClash/zh#download)，它会自动为你的设备选好安装包。
 
-<div align="center">
-  <table border="0" style="border-collapse: collapse; border: none;">
-    <tr style="border: none;">
-      <td align="center" width="50%" style="border: none; padding: 12px;">
-        <img src="docs/images/dashboard_real.png" alt="iOS 实机纯净界面" width="340" style="filter: drop-shadow(0 12px 28px rgba(0,0,0,0.18)); border-radius: 36px;" />
-        <br/><br/>
-        <b>🍏 iOS 原生实机界面</b><br/>
-        <sub>纯净无暇 · 灵动悬浮底栏 · 丝滑平滑开关</sub>
-      </td>
-      <td align="center" width="50%" style="border: none; padding: 12px;">
-        <img src="docs/images/mobile_dark.png" alt="暗色模式 / Dark Theme" width="340" style="filter: drop-shadow(0 12px 28px rgba(0,0,0,0.35));" />
-        <br/><br/>
-        <b>🌙 暗色模式 · 深邃灵动质感</b><br/>
-        <sub>纯黑 OLED 节电适配 · 舒适护眼微光 · 实时速率曲线</sub>
-      </td>
-    </tr>
-  </table>
-</div>
+| 平台 | 安装包 | 说明 |
+| --- | --- | --- |
+| Android | `arm64`（arm64-v8a）、`armv7`（armeabi-v7a）、`amd64`（x86_64）三种 APK | 绝大多数手机选 `arm64`。也可以通过下方的 F-Droid 仓库安装。 |
+| Windows 10 及以上 | 安装版（`.exe`）或便携版（`.zip`），分 x64 与 ARM64 | 骁龙等 ARM 架构笔记本选 ARM64。 |
+| macOS 12 及以上 | Apple Silicon 与 Intel 两种 DMG | 也可以通过 Homebrew 安装。 |
+| Linux | `.deb`、`.rpm` 和 AppImage，分 x64 与 ARM64 | 托盘依赖见下方说明。 |
 
----
+<p>
+  <a href="https://chen08209.github.io/FlClash-fdroid-repo/repo?fingerprint=789D6D32668712EF7672F9E58DEEB15FBD6DCEEC5AE7A4371EA72F2AAE8A12FD"><img alt="Get it on F-Droid" src="snapshots/get-it-on-fdroid.svg" height="56"></a>
+  <a href="https://github.com/concord-net/FlClash/releases/latest"><img alt="Get it on GitHub" src="snapshots/get-it-on-github.svg" height="56"></a>
+</p>
 
-## 🌟 核心特性
+**Homebrew**
 
-- 🍏 **原生 iOS NetworkExtension 深度优化**  
-  基于 Apple 官方网络扩展框架打造，专门针对 iOS 系统严格的内存限制（Jetsam 机制）进行内存压制与泄漏控制，告别长时间后台运行被系统强制击杀闪退与断流。
-
-- 🛡️ **回环防护与本地直连 (Loopback Support)**  
-  原生排除本地回环（`127.0.0.1`）与本地网络保留地址，完美支持 **LiveContainer**、**SideStore** 免证书沙盒调试，杜绝自身连接死锁。
-
-- 🚀 **智能防封订阅导入 (Anti-403 Forbidden)**  
-  内置智能多级 User-Agent 伪装回退机制（通用 Clash Verge / Safari / Shadowrocket / Clash.Meta 自动回退），完美通过各大机场面板（V2Board、XBoard、SSPanel）及 Cloudflare WAF 白名单校验，彻底解决订阅添加 403 报错。
-
-- 🎯 **极致平滑微动效 (Fluid Micro-Interactions)**  
-  全面优化开关切换动画，采用丝滑的三次贝塞尔平滑缓动曲线，杜绝生硬回弹与变形跳动；工具页面进入时自动定位顶部，交互自然舒适。
-
-- 🎨 **Apple 原生风格现代美学**  
-  彻底剔除测试预览红带子（No PRE Banner），画面纯净无瑕。严格遵循 iOS Human Interface Guidelines，精雕细琢的连续曲率圆角、灵动悬浮底栏与自适应暗色模式。
-
-- ⚡ **强大的 Mihomo (Clash.Meta) 全功能**  
-  支持规则分流、策略组测速、DNS 流量控制、TUN 高性能模式、外部规则集（Rule-Set）、模块拓展与重写脚本。
-
----
-
-## 📥 安装指南
-
-本仓库通过 GitHub Actions 全自动编译生成未签名的标准 iOS 应用安装包（`.ipa`），支持多种主流安装方式：
-
-### 方式 1：LiveContainer 免签名直接使用（推荐 ⭐⭐⭐⭐⭐）
-> **优势**：完全不需要电脑自签，没有 7 天证书过期掉签烦恼，随时随地可用！
-1. 在 iPhone / iPad 上安装好 [LiveContainer](https://github.com/khanld/livecontainer)。
-2. 从本仓库 [Actions 产物](#️-云端自动构建-cicd) 或 Releases 中下载 `.ipa` 文件至手机「文件」App。
-3. 打开 LiveContainer，点击右上角 **「+」** 号，选取该 `.ipa` 文件，即可直接免签名启动！
-
-### 方式 2：TrollStore (巨魔商店) 永久安装（越狱 / 巨魔用户推荐）
-1. 在已安装 TrollStore 的设备上直接下载 `.ipa`。
-2. 使用 TrollStore 打开该 `.ipa`，点击 **Install** 即可永久免重签名使用。
-
-### 方式 3：个人免费证书 / 开发者证书自签安装
-1. **手机端自签工具**（轻松签 ESign、全能签、GBox、牛蛙助手等）：
-   - 将 `.ipa` 发送至手机并使用自签工具打开，导入您自己的苹果证书，点击「立即签名并安装」。
-2. **电脑端签名工具**（爱思助手、AltStore、Sideloadly）：
-   - 手机连接电脑，打开签名工具添加 `.ipa` 文件，输入 Apple ID 自签安装。
-
-### 方式 4：SideStore / AltStore 安装
-直接将下载的 `.ipa` 文件导入 SideStore / AltStore 的应用列表中进行签名安装。
-
----
-
-## 🌐 全协议支持矩阵
-
-底层集成了全功能的 Mihomo 现代内核，涵盖目前所有主流与最新防封代理协议：
-
-| 协议分类 | 支持协议 | 传输伪装与特性 |
-| :--- | :--- | :--- |
-| **新一代极速协议** | **Hysteria 2 / Hy2**、Hysteria 1、**TUIC v4 / v5** | 基于 UDP / QUIC 打造，端口跳跃、BBR 拥塞控制、抗弱网抖动 |
-| **主流核心防封** | **VLESS**、**VMess** | 完整支持 **Reality**（最新防探测伪装）、Vision、gRPC、WebSocket、H2、HTTPUpgrade |
-| **经典加密代理** | **Trojan**、**Shadowsocks (SS)**、**ShadowsocksR (SSR)** | 支持 SIP002、AEAD 2022、Shadow-TLS、v2ray-plugin、simple-obfs |
-| **点对点与隧道** | **WireGuard / AmneziaWG**、**Snell (v1~v4)**、**SSH** | 支持预共享密钥 (PSK)、Reserved 混淆字节、AWG 自定义握手包 |
-| **通用与新兴协议** | **SOCKS5**、**HTTP / HTTPS**、**AnyTLS**、**Mieru** | 纯净代理协议与新兴抗审查通道 |
-| **订阅格式兼容** | **Clash YAML**、**Base64 批量节点**、**一键唤起链接** | 自动识别并转换 V2RayN Base64 订阅文本为完整 Clash 配置 |
-
----
-
-## 🛠️ 云端自动构建 (CI/CD)
-
-本项目原生接入 **GitHub Actions**，完全免除在本地配置苹果编译环境的麻烦：
-
-```mermaid
-flowchart LR
-    A["本地修改代码"] -->|"git push"| B["GitHub 仓库"]
-    B --> C["GitHub Actions<br/>(macOS 苹果云主机)"]
-    C --> D["全自动依赖配置与编译"]
-    D --> E["生成最新 FlClash.ipa<br/>(直接下载安装)"]
+```bash
+brew tap chen08209/tap
+brew install --cask flclash
 ```
 
-### 如何触发打包与下载最新 IPA：
-1. 打开您的 GitHub 仓库页面，点击顶部的 **「Actions」** 选项卡。
-2. 在左侧选择 **「Build iOS IPA」** 工作流。
-3. 点击右侧的 **「Run workflow」** 蓝色按钮即可开始自动云端打包。
-4. 打包完成后，进入当次记录的 **Artifacts** 区域即可一键下载最新未签名的 `.ipa` 安装包。
+**macOS 首次打开**
 
----
+应用未经 Apple 公证，macOS 第一次会拒绝打开。拖进“应用程序”后运行
+`xattr -dr com.apple.quarantine /Applications/FlClash*.app`，或在“系统设置 > 隐私与安全性”里点“仍要打开”。之后的更新在应用内直接安装。
 
-## 📄 开源许可证
+**Linux 托盘图标**
 
-本项目基于 [GPL-3.0 License](LICENSE) 开源。
+托盘图标是 StatusNotifierItem。KDE Plasma、XFCE 和多数面板直接显示；GNOME 需要安装 AppIndicator and KStatusNotifierItem Support 扩展。
+
+**无人值守的桌面环境**
+
+FlClash 要在免责声明被接受后才会启动核心。在容器等无人点击的环境里，可在应用的环境变量中设置
+`FLCLASH_ACCEPT_DISCLAIMER=1`，首次启动时即视为接受。
+
+## 使用
+
+**通过链接导入配置。** 打开下面格式的链接，即可把订阅导入 FlClash。`clashmeta://` 和 `flclash://` 开头的链接同样可用。
+
+```text
+clash://install-config?url=<经过 URL 编码的订阅链接>
+```
+
+**Android 自动化。** Tasker、MacroDroid 等应用可以用下面的 Action 启动 Activity，从而启动、停止或切换代理：
+
+```text
+com.follow.clash.action.START
+com.follow.clash.action.STOP
+com.follow.clash.action.TOGGLE
+```
+
+在电脑上也可以通过 adb 触发：
+
+```bash
+adb shell am start -a com.follow.clash.action.TOGGLE
+```
+
+## 从源码构建
+
+需要 [Flutter](https://docs.flutter.dev/get-started/install) 3.50（正式版构建使用 3.50.3）、[Go](https://go.dev/dl/) 1.27，
+以及通过 rustup 安装的 [Rust](https://rustup.rs/)。桌面端需要在对应系统上构建，Android 在任意系统上都能构建。
+
+```bash
+git clone --recursive https://github.com/concord-net/FlClash.git
+cd FlClash
+flutter pub get
+dart run tool/package.dart android   # 或 windows、macos、linux
+```
+
+安装包输出到 `dist/`。Go 内核和 Rust 库会在 Flutter 构建过程中一并编译。
+
+| 平台 | 额外依赖 |
+| --- | --- |
+| Android | 带 NDK 的 Android SDK。加上 `--arch arm64` 可以只构建单个 ABI。 |
+| Windows | 编译内核用的 GCC（MinGW-w64），以及打包安装程序用的 [Inno Setup](https://jrsoftware.org/isinfo.php) 6。 |
+| macOS | Xcode 与 Node.js。脚本会通过 npm 安装 `appdmg`。 |
+| Linux | Debian 或 Ubuntu。脚本会用 apt 安装构建所需的软件包，并下载 `appimagetool`。 |
+
+其余选项可以运行 `dart run tool/package.dart --help` 查看，例如用 `--targets` 只构建部分安装包格式，用 `--dry-run` 列出这次会生成的文件。
+
+## 支持
+
+给仓库点一个 Star 是支持项目最简单的方式。问题讨论和更新通知请关注 [Telegram 频道](https://t.me/FlClash)，
+Bug 与功能建议请提交到 [GitHub Issues](https://github.com/concord-net/FlClash/issues)。
+
+<a href="https://star-history.com/#concord-net/FlClash&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=concord-net/FlClash&type=Date&theme=dark">
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=concord-net/FlClash&type=Date" width="640">
+  </picture>
+</a>
+
+## 许可证
+
+FlClash 以 [GPL-3.0 协议](LICENSE)发布。

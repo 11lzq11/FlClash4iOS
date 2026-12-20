@@ -67,9 +67,7 @@ class _TakeoverRow extends ConsumerWidget {
     final title = _titleOf(context, kind);
     final value = systemProxy
         ? ref.watch(networkSettingProvider.select((state) => state.systemProxy))
-        : ref.watch(
-            patchClashConfigProvider.select((state) => state.tun.enable),
-          );
+        : ref.watch(effectiveTunProvider);
     final on = systemProxy
         ? appLocalizations.portValue(
             ref.watch(
@@ -81,9 +79,7 @@ class _TakeoverRow extends ConsumerWidget {
         ? ref
               .read(networkSettingProvider.notifier)
               .update((state) => state.copyWith(systemProxy: value))
-        : ref
-              .read(patchClashConfigProvider.notifier)
-              .update((state) => state.copyWith.tun(enable: value));
+        : ref.read(setupActionProvider.notifier).setTun(value);
     return DashboardSwitchRow(
       glyph: systemProxy ? AppGlyphs.shuffle : AppGlyphs.vpn,
       title: title,
@@ -192,14 +188,9 @@ class NetworkTakeoverTile extends StatelessWidget {
   }
 }
 
-void _setVpn(WidgetRef ref, bool value) {
-  if (system.isIOS) {
-    return;
-  }
-  ref
-      .read(vpnSettingProvider.notifier)
-      .update((state) => state.copyWith(enable: value));
-}
+void _setVpn(WidgetRef ref, bool value) => ref
+    .read(vpnSettingProvider.notifier)
+    .update((state) => state.copyWith(enable: value));
 
 /// The VPN switch in the grid's control row, in place of the takeover tiles.
 class VpnTile extends ConsumerWidget {
@@ -209,9 +200,9 @@ class VpnTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
     final metrics = _tileMetricsOf(DashboardDensityScope.of(context));
-    final enabled =
-        system.isIOS ||
-        ref.watch(vpnSettingProvider.select((state) => state.enable));
+    final enabled = ref.watch(
+      vpnSettingProvider.select((state) => state.enable),
+    );
     return DashboardCard(
       padding: EdgeInsets.zero,
       child: DashboardSwitchRow(
@@ -244,9 +235,9 @@ class VpnCard extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final colorScheme = context.colorScheme;
     final colors = DashboardColors.of(context);
-    final enabled =
-        system.isIOS ||
-        ref.watch(vpnSettingProvider.select((state) => state.enable));
+    final enabled = ref.watch(
+      vpnSettingProvider.select((state) => state.enable),
+    );
     void change(bool value) => _setVpn(ref, value);
     return DashboardCard(
       semanticLabel: 'VPN',

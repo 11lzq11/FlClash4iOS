@@ -154,7 +154,7 @@ class _BackupAndRestoreState extends ConsumerState<BackupAndRestore>
       isLoading: isLoading,
       title: appLocalizations.backupAndRestore,
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
+        padding: context.listInsets.page().copyWith(
           top: context.sectionsTopPadding,
           bottom: 16 + context.bottomInset,
         ),
@@ -442,6 +442,7 @@ class _WebDAVFormState extends ConsumerState<WebDAVForm> {
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.next,
                 autocorrect: false,
+                enableIMEPersonalizedLearning: false,
                 inputFormatters: TextInputLimits.limit(TextInputLimits.uri),
                 onChanged: _handleChanged,
               ),
@@ -454,6 +455,7 @@ class _WebDAVFormState extends ConsumerState<WebDAVForm> {
                 hintText: appLocalizations.required,
                 textInputAction: TextInputAction.next,
                 autocorrect: false,
+                enableIMEPersonalizedLearning: false,
                 inputFormatters: TextInputLimits.limit(
                   TextInputLimits.userName,
                 ),

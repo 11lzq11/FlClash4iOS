@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/method.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
@@ -26,6 +26,7 @@ class RouteState {
     this.synced = false,
     this.live = false,
     this.resumes = 0,
+    this.picks = 0,
   });
 
   final int coreEpoch;
@@ -35,6 +36,7 @@ class RouteState {
   final bool synced;
   final bool live;
   final int resumes;
+  final int picks;
 
   RouteState copyWith({
     int? coreEpoch,
@@ -44,6 +46,7 @@ class RouteState {
     bool? synced,
     bool? live,
     int? resumes,
+    int? picks,
   }) {
     return RouteState(
       coreEpoch: coreEpoch ?? this.coreEpoch,
@@ -53,6 +56,7 @@ class RouteState {
       synced: synced ?? this.synced,
       live: live ?? this.live,
       resumes: resumes ?? this.resumes,
+      picks: picks ?? this.picks,
     );
   }
 
@@ -76,7 +80,8 @@ class RouteState {
       other.proxied == proxied &&
       other.synced == synced &&
       other.live == live &&
-      other.resumes == resumes;
+      other.resumes == resumes &&
+      other.picks == picks;
 
   @override
   int get hashCode => Object.hash(
@@ -87,11 +92,12 @@ class RouteState {
     synced,
     live,
     resumes,
+    picks,
   );
 }
 
 /// The route a probe answer was produced under: the Core's counters when it
-/// started, the host's when it was sent, and the connections it made.
+/// started and the host's when it was sent.
 @immutable
 class RouteStamp {
   const RouteStamp({
@@ -99,22 +105,12 @@ class RouteStamp {
     required this.routeVersion,
     required this.hostEpoch,
     required this.proxied,
-    this.hits = const [],
   });
 
   final int coreEpoch;
   final int routeVersion;
   final int hostEpoch;
   final bool proxied;
-  final List<RouteHit> hits;
-
-  RouteStamp verifiedAt(int routeVersion) => RouteStamp(
-    coreEpoch: coreEpoch,
-    routeVersion: routeVersion,
-    hostEpoch: hostEpoch,
-    proxied: proxied,
-    hits: hits,
-  );
 
   @override
   bool operator ==(Object other) =>
@@ -122,17 +118,10 @@ class RouteStamp {
       other.coreEpoch == coreEpoch &&
       other.routeVersion == routeVersion &&
       other.hostEpoch == hostEpoch &&
-      other.proxied == proxied &&
-      listEquals(other.hits, hits);
+      other.proxied == proxied;
 
   @override
-  int get hashCode => Object.hash(
-    coreEpoch,
-    routeVersion,
-    hostEpoch,
-    proxied,
-    Object.hashAll(hits),
-  );
+  int get hashCode => Object.hash(coreEpoch, routeVersion, hostEpoch, proxied);
 }
 
 @Riverpod(keepAlive: true)
@@ -147,16 +136,21 @@ class RouteTracker extends _$RouteTracker {
 
   int _watchers = 0;
   int _generation = 0;
-  bool _syncing = false;
-  bool _resubscribe = false;
+  StreamSubscription<RouteStampDto>? _feed;
   Timer? _retry;
   int _failures = 0;
 
   @override
   RouteState build() {
-    ref.onDispose(_cancelRetry);
-    ref.listen(isStartProvider, (_, _) => _scheduleSyncProxied());
-    ref.listen(suspendProvider, (_, _) => _scheduleSyncProxied());
+    ref.onDispose(() {
+      _cancelRetry();
+      unawaited(_feed?.cancel());
+    });
+    final safeMode = ref.read(safeModeProvider);
+    if (safeMode) {
+      ref.listen(isStartProvider, (_, _) => _scheduleSyncProxied());
+      ref.listen(suspendProvider, (_, _) => _scheduleSyncProxied());
+    }
     ref.listen(initProvider, (_, _) => _subscribe());
     ref.listen(appVisibleProvider, (_, visible) {
       if (visible) {
@@ -172,10 +166,12 @@ class RouteTracker extends _$RouteTracker {
         _dropSync();
       }
     });
-    return RouteState(proxied: _proxied);
+    return RouteState(proxied: safeMode && _hostProxied);
   }
 
-  bool get _proxied => ref.read(isStartProvider) && !ref.read(suspendProvider);
+  /// Followed only in safe mode, where the Core never starts its listeners.
+  bool get _hostProxied =>
+      ref.read(isStartProvider) && !ref.read(suspendProvider);
 
   bool get _ready =>
       _watchers > 0 &&
@@ -206,6 +202,7 @@ class RouteTracker extends _$RouteTracker {
     state = state.copyWith(
       coreEpoch: snapshot.coreEpoch,
       routeVersion: snapshot.routeVersion,
+      proxied: ref.read(safeModeProvider) ? null : snapshot.running,
       hostEpoch: state.synced ? state.hostEpoch : state.hostEpoch + 1,
       synced: true,
       live: true,
@@ -220,6 +217,10 @@ class RouteTracker extends _$RouteTracker {
     state = state.copyWith(resumes: state.resumes + 1);
   }
 
+  void markPicked() {
+    state = state.copyWith(picks: state.picks + 1);
+  }
+
   /// Deferred because both are computed: unwatched, they go stale, and the
   /// widget that next reads one recomputes it from initState or build.
   void _scheduleSyncProxied() {
@@ -231,55 +232,56 @@ class RouteTracker extends _$RouteTracker {
   }
 
   void _syncProxied() {
-    final proxied = _proxied;
+    final proxied = _hostProxied;
     if (proxied != state.proxied) {
       state = state.copyWith(proxied: proxied);
     }
   }
 
-  Future<void> _subscribe() async {
+  /// The first item is the Core's current counters, the rest are its moves.
+  void _subscribe() {
     _retry?.cancel();
+    _retry = null;
     if (!_ready) {
       return;
     }
-    if (_syncing) {
-      _resubscribe = true;
-      return;
-    }
-    _syncing = true;
-    _resubscribe = false;
     final generation = ++_generation;
-    RouteSnapshot? snapshot;
-    try {
-      snapshot = await ref.read(coreHandlerProvider).watchRoute(true);
-    } catch (error) {
-      commonPrint.log(
-        'watchRoute failed: $error',
-        logLevel: coreFailureLogLevel(error),
-      );
-    } finally {
-      _syncing = false;
-    }
-    if (!ref.mounted) {
-      return;
-    }
-    if (generation == _generation) {
-      if (snapshot != null) {
-        _failures = 0;
-        applySnapshot(snapshot);
-      } else if (!_resubscribe) {
-        _retryLater();
-      }
-    }
-    if (_resubscribe) {
-      unawaited(_subscribe());
-    }
+    unawaited(_feed?.cancel());
+    _feed = ref
+        .read(coreHandlerProvider)
+        .api
+        .watchRoute()
+        .listen(
+          (stamp) {
+            if (!ref.mounted || generation != _generation) {
+              return;
+            }
+            _failures = 0;
+            applySnapshot(routeSnapshotOf(stamp));
+          },
+          onError: (Object error) {
+            if (!ref.mounted || generation != _generation) {
+              return;
+            }
+            commonPrint.log(
+              'watchRoute failed: $error',
+              logLevel: coreFailureLogLevel(error),
+            );
+            _retryLater();
+          },
+          onDone: () {
+            if (ref.mounted && generation == _generation && _retry == null) {
+              _retryLater();
+            }
+          },
+        );
   }
 
   void _retryLater() {
+    _retry?.cancel();
     final delay = _retryDelays[_failures.clamp(0, _retryDelays.length - 1)];
     _failures++;
-    _retry = Timer(delay, () => unawaited(_subscribe()));
+    _retry = Timer(delay, _subscribe);
   }
 
   void _cancelRetry() {
@@ -297,28 +299,15 @@ class RouteTracker extends _$RouteTracker {
         state = state.copyWith(live: false);
       }
     });
-    if (ref.read(coreStatusProvider) != CoreStatus.connected) {
-      return;
-    }
-    unawaited(
-      ref
-          .read(coreHandlerProvider)
-          .watchRoute(false)
-          .then<void>(
-            (_) {},
-            onError: (Object error) {
-              commonPrint.log(
-                'watchRoute release failed: $error',
-                logLevel: coreFailureLogLevel(error),
-              );
-            },
-          ),
-    );
+    unawaited(_feed?.cancel());
+    _feed = null;
   }
 
   void _dropSync() {
     _cancelRetry();
     _generation++;
+    unawaited(_feed?.cancel());
+    _feed = null;
     if (state.synced || state.live) {
       state = state.copyWith(synced: false, live: false);
     }

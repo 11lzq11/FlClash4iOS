@@ -19,11 +19,16 @@ class Profiles extends Table {
 
   DateTimeColumn get lastUpdateDate => dateTime().nullable()();
 
-  TextColumn get extendType => textEnum<ExtendType>()();
+  /// Older builds pick a script or added rules by it; this build runs both.
+  TextColumn get extendType => text()();
 
   IntColumn get scriptId => integer().nullable()();
 
+  /// Read only by the v25 upgrade, which moves it into [exitTargets].
   TextColumn get matchTarget => text().nullable()();
+
+  TextColumn get exitTargets =>
+      text().map(const StringMapConverter()).nullable()();
 
   IntColumn get autoUpdateDurationMillis => integer()();
 
@@ -31,6 +36,9 @@ class Profiles extends Table {
       text().map(const SubscriptionInfoConverter()).nullable()();
 
   BoolColumn get autoUpdate => boolean()();
+
+  BoolColumn get trustInbounds =>
+      boolean().withDefault(const Constant(false))();
 
   TextColumn get selectedMap => text().map(const StringMapConverter())();
 
@@ -173,11 +181,11 @@ extension RawProfilExt on RawProfile {
       autoUpdateDuration: Duration(milliseconds: autoUpdateDurationMillis),
       subscriptionInfo: subscriptionInfo,
       autoUpdate: autoUpdate,
+      trustInbounds: trustInbounds,
       selectedMap: selectedMap,
       unfoldSet: unfoldSet,
-      extendType: extendType,
       scriptId: scriptId,
-      matchTarget: matchTarget,
+      exitTargets: exitTargets ?? const {},
       order: order,
       overrides: overrides ?? const ProfileOverrides(),
     );
@@ -197,11 +205,12 @@ extension ProfilesCompanionExt on Profile {
       autoUpdateDurationMillis: autoUpdateDuration.inMilliseconds,
       subscriptionInfo: Value(subscriptionInfo),
       autoUpdate: autoUpdate,
+      trustInbounds: Value(trustInbounds),
       selectedMap: selectedMap,
       unfoldSet: unfoldSet,
-      extendType: extendType,
+      extendType: scriptId == null ? 'standard' : 'script',
       scriptId: Value(scriptId),
-      matchTarget: Value(matchTarget),
+      exitTargets: Value(exitTargets),
       order: Value(order ?? this.order),
       overrides: Value(overrides),
     );

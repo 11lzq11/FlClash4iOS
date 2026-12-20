@@ -1,9 +1,8 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/service_probe.dart';
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/core/service_probe.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -19,6 +18,7 @@ import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/widget_registry.dart';
 import 'package:fl_clash/views/dashboard/widgets/card.dart';
 import 'package:fl_clash/views/dashboard/widgets/service_status.dart';
+import 'package:fl_clash/views/dashboard/widgets/service_status_sheet.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -26,11 +26,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../helpers/core_mocks.dart';
 import '../../helpers/glyph_finders.dart';
 import '../../helpers/test_app.dart';
 import '../../helpers/host_scaffold.dart';
 
-class _MockCore extends Mock implements CoreHandlerInterface {}
+ServiceItem _serviceItemDto(ServiceCheckItem item) => ServiceItem(
+  name: item.name,
+  status: item.status,
+  region: item.region,
+  ip: item.ip,
+  delay: item.delay,
+  chains: item.chains,
+  checkedAt: item.checkedAt,
+  stamp: RouteStampDto(epoch: item.coreEpoch, version: item.routeVersion),
+);
+
+OutboundIp _outboundIpDto(OutboundIpResult result) => OutboundIp(
+  url: result.url,
+  body: result.body,
+  delay: result.delay,
+  chains: result.chains,
+  error: result.error,
+  stamp: RouteStampDto(epoch: result.coreEpoch, version: result.routeVersion),
+);
 
 ServiceCheckItem _item(
   String name,
@@ -58,22 +77,30 @@ OutboundIpResult _address(String ip, String country) => OutboundIpResult(
 );
 
 void main() {
-  setUpAll(() {
-    registerFallbackValue(const ServiceCheckParams(timeout: 0));
-    registerFallbackValue(const OutboundIpParams(timeout: 0));
-  });
+  late CoreMocks mocks;
 
-  late _MockCore core;
-
-  setUp(() => core = _MockCore());
+  setUp(() => mocks = coreMocks());
 
   void answer(
     FutureOr<List<ServiceCheckItem>> Function(ServiceCheckParams params) check,
   ) {
-    when(() => core.serviceCheck(any())).thenAnswer(
-      (invocation) async =>
-          check(invocation.positionalArguments.single as ServiceCheckParams),
-    );
+    when(
+      () => mocks.api.checkServices(
+        any(),
+        any(),
+        timeout: any(named: 'timeout'),
+        guard: any(named: 'guard'),
+      ),
+    ).thenAnswer((invocation) async {
+      final items = await check(
+        ServiceCheckParams(
+          proxyName: invocation.positionalArguments[0] as String,
+          names: invocation.positionalArguments[1] as List<String>,
+          timeout: invocation.namedArguments[#timeout] as int,
+        ),
+      );
+      return items.map(_serviceItemDto).toList();
+    });
   }
 
   Widget app({
@@ -86,10 +113,23 @@ void main() {
     Widget body = const ServiceStatusCard(),
     IpQuality? ipQuality,
   }) {
-    when(() => core.outboundIp(any())).thenAnswer((invocation) async {
-      if (outboundIp == null) return Completer<OutboundIpResult>().future;
-      return outboundIp(
-        invocation.positionalArguments.single as OutboundIpParams,
+    when(
+      () => mocks.api.outboundIp(
+        any(),
+        any(),
+        timeout: any(named: 'timeout'),
+        guard: any(named: 'guard'),
+      ),
+    ).thenAnswer((invocation) async {
+      if (outboundIp == null) return Completer<OutboundIp>().future;
+      return _outboundIpDto(
+        await outboundIp(
+          OutboundIpParams(
+            proxyName: invocation.positionalArguments[0] as String,
+            urls: invocation.positionalArguments[1] as List<String>,
+            timeout: invocation.namedArguments[#timeout] as int,
+          ),
+        ),
       );
     });
     return TestApp(
@@ -108,7 +148,7 @@ void main() {
             live: true,
           ),
         ),
-        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        coreHandlerProvider.overrideWithValue(mocks.controller),
         ipQualityProvider.overrideWith(
           (_, _) => ipQuality != null
               ? Future.value(ipQuality)
@@ -208,12 +248,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      asked,
-      unorderedEquals([
-        for (final target in ServiceTarget.values.take(4)) target.id,
-      ]),
-    );
+    expect(asked.toSet(), {
+      for (final target in ServiceTarget.values.take(4)) target.id,
+    });
     expect(find.byTooltip('Check all'), findsOneWidget);
     expect(find.text('Check all'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -426,7 +463,7 @@ void main() {
     },
   );
 
-  testWidgets('an address in the sheet opens its quality in a sheet over it', (
+  testWidgets('an address in the sheet opens its quality as its next page', (
     tester,
   ) async {
     final sheet = await openCheckedSheet(
@@ -442,24 +479,34 @@ void main() {
     await tester.pump(commonDuration * 2);
     final title = find.text('Outbound IP');
     expect(title, findsOneWidget);
-    expect(find.byType(ServiceStatusSheet), findsOneWidget);
+    expect(
+      find.byType(ServiceStatusSheet, skipOffstage: false),
+      findsOneWidget,
+    );
     expect(
       Navigator.of(tester.element(title)).widget,
-      isNot(isA<SheetPagesNavigator>()),
+      isA<SheetPagesNavigator>(),
     );
 
-    await tester.tap(find.byTooltip('Close').hitTestable());
+    await tester.tap(find.byTooltip('Back').hitTestable());
     await tester.pump();
-    await tester.pump(commonDuration * 2);
+    await tester.pump(const Duration(seconds: 1));
     expect(find.byType(ServiceStatusSheet), findsOneWidget);
     expect(title, findsNothing);
-    await tester.pump(const Duration(seconds: 1));
   });
 
   const quality = IpQuality(
     ip: '203.0.113.7',
-    source: IpQualitySource.ipApiIs,
     type: IpType.residential,
+    reports: [
+      IpSourceReport(
+        source: IpQualitySource.ipApiIs,
+        vpn: false,
+        proxy: false,
+        tor: false,
+        abuser: false,
+      ),
+    ],
     organization: 'Example Broadband',
     asn: 64500,
   );
@@ -555,6 +602,49 @@ void main() {
     expect(await heightOf(quality), loading);
   });
 
+  testWidgets(
+    'a sheet row shows the address its service saw over the node\'s',
+    (tester) async {
+      final outboundIps = <String>[];
+      answer(
+        (params) => [
+          for (final name in params.names)
+            ServiceCheckItem(
+              name: name,
+              status: ServiceProbeStatus.available.id,
+              chains: const ['HK-01'],
+              region: name == ServiceTarget.claude.id ? 'US' : 'JP',
+              ip: name == ServiceTarget.claude.id ? '198.51.100.9' : '',
+              checkedAt: 1700000000000,
+              coreEpoch: 1,
+              routeVersion: 1,
+            ),
+        ],
+      );
+      await tester.pumpWidget(
+        app(
+          outboundIp: (params) {
+            outboundIps.add(params.proxyName);
+            return _address('203.0.113.7', 'SG');
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ServiceStatusCard));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Check all'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(ServiceStatusSheet);
+      Finder inSheet(String text) =>
+          find.descendant(of: sheet, matching: find.text(text));
+
+      expect(inSheet('198.51.100.9'), findsOneWidget);
+      expect(inSheet('\u{1F1FA}\u{1F1F8}'), findsOneWidget);
+      expect(inSheet('203.0.113.7'), findsWidgets);
+      expect(outboundIps, ['HK-01']);
+    },
+  );
+
   testWidgets('a sheet row falls back to the node without an address', (
     tester,
   ) async {
@@ -608,9 +698,7 @@ void main() {
       findsNWidgets(shownIds.length),
     );
     expect(
-      find.text(
-        DateTime.fromMillisecondsSinceEpoch(1700000000000).showTime.trim(),
-      ),
+      find.text(DateTime.fromMillisecondsSinceEpoch(1700000000000).showTime),
       findsNothing,
     );
     final list = tester.widget<SliverPrismList>(
@@ -1072,19 +1160,25 @@ void main() {
     tester,
   ).read(serviceStatusProvider).entryOf(ServiceTarget.google).phase;
 
-  testWidgets('a check that fails as the proxy starts shows as checking', (
+  Future<void> start(WidgetTester tester) async {
+    setStarted(tester, true);
+    await tester.pump();
+    await tester.pump(probeMoveSettleDuration);
+    await tester.pump();
+  }
+
+  testWidgets('a check that fails once keeps checking for a second answer', (
     tester,
   ) async {
-    var epoch = 1;
+    var failing = true;
     answer(
       (params) => [
         for (final name in params.names)
           _item(
             name,
-            params.proxyName == directOutbound || epoch > 1
+            params.proxyName == directOutbound || !failing
                 ? ServiceProbeStatus.available
                 : ServiceProbeStatus.failed,
-            coreEpoch: epoch,
           ),
       ],
     );
@@ -1093,26 +1187,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    setStarted(tester, true);
-    await tester.pump();
-    await tester.pump(probeSettleDuration);
-    expect(checkPhase(tester), ProbePhase.failed);
+    await start(tester);
+    expect(checkPhase(tester), ProbePhase.probing);
     expect(find.text('Check failed'), findsNothing);
     expect(find.byType(SkeletonText), findsWidgets);
 
-    epoch = 2;
-    containerOf(tester)
-        .read(routeTrackerProvider.notifier)
-        .applySnapshot(const RouteSnapshot(coreEpoch: 2, routeVersion: 1));
-    await tester.pump(probeSettleDuration);
+    failing = false;
+    await tester.pump(probeConfirmDelay);
     await tester.pump(commonDuration);
     expect(find.text('Available'), findsOneWidget);
     expect(find.byType(SkeletonText), findsNothing);
   });
 
-  testWidgets('a failure that outlasts the start is shown', (tester) async {
-    answer(
-      (params) => [
+  testWidgets('a displayed failure stays visible until its recheck recovers', (
+    tester,
+  ) async {
+    final recovery = Completer<List<ServiceCheckItem>>();
+    final asked = <String>[];
+    answer((params) {
+      asked.add(params.proxyName);
+      if (asked.length == 4) return recovery.future;
+      return [
         for (final name in params.names)
           _item(
             name,
@@ -1120,29 +1215,46 @@ void main() {
                 ? ServiceProbeStatus.available
                 : ServiceProbeStatus.failed,
           ),
-      ],
-    );
+      ];
+    });
     await tester.pumpWidget(
       app(started: false, settings: only([ServiceTarget.google])),
     );
     await tester.pumpAndSettle();
 
-    setStarted(tester, true);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 4));
-    expect(checkPhase(tester), ProbePhase.failed);
-    expect(find.text('Check failed'), findsNothing);
-
-    await tester.pump(const Duration(seconds: 2));
+    await start(tester);
+    await tester.pump(probeConfirmDelay);
+    await tester.pump(commonDuration);
     expect(find.text('Check failed'), findsOneWidget);
+    expect(asked, [directOutbound, routedOutbound, routedOutbound]);
+
+    await tester.pump(const Duration(minutes: 1));
+    expect(asked, [
+      directOutbound,
+      routedOutbound,
+      routedOutbound,
+      routedOutbound,
+    ]);
+    expect(find.text('Check failed'), findsOneWidget);
+    recovery.complete([_item('google', ServiceProbeStatus.available)]);
+    await tester.pumpAndSettle();
+    expect(find.text('Available'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 6));
+    expect(asked, hasLength(4));
   });
 
-  testWidgets('stopping the proxy shows a failure without waiting', (
+  testWidgets('a check that timed out is shown without a second attempt', (
     tester,
   ) async {
     answer(
       (params) => [
-        for (final name in params.names) _item(name, ServiceProbeStatus.failed),
+        for (final name in params.names)
+          _item(
+            name,
+            params.proxyName == directOutbound
+                ? ServiceProbeStatus.available
+                : ServiceProbeStatus.timeout,
+          ),
       ],
     );
     await tester.pumpWidget(
@@ -1150,16 +1262,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    setStarted(tester, true);
-    await tester.pump();
-    await tester.pump(probeSettleDuration);
-    expect(checkPhase(tester), ProbePhase.failed);
-    expect(find.text('Check failed'), findsNothing);
-
-    setStarted(tester, false);
-    await tester.pump(probeSettleDuration);
+    await start(tester);
     await tester.pump(commonDuration);
-    expect(find.text('Check failed'), findsOneWidget);
+    expect(find.text('Timeout'), findsOneWidget);
   });
 
   testWidgets('leaving the dashboard releases the shown services', (

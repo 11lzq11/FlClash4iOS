@@ -47,9 +47,7 @@ app.*.map.json
 .claude/worktrees/
 
 # Documentation (generated/planning artifacts)
-core/Clash.Meta/docs/
-/docs/*
-!/docs/images/
+docs/
 
 
 # Android Studio will place build artifacts here
@@ -69,6 +67,7 @@ core/Clash.Meta/docs/
 /libclash/
 /android/app/src/main/jniLibs/
 /services/helper/target
+/android/core/jni/target
 /macos/**/Package.resolved
 /macos/build/
 /env.json
@@ -82,4 +81,6 @@ devtools_options.yaml
 .fvmrc
 /coverage/lcov.info
 
-*.ipa
+# Built by the iOS workflow, never committed.
+ios/Frameworks/
+ios/Pods/

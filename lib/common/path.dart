@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/datetime.dart';
+import 'package:fl_clash/common/future.dart';
+import 'package:fl_clash/common/release_asset.dart';
+import 'package:fl_clash/common/snowflake.dart';
+import 'package:fl_clash/common/system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
@@ -42,9 +47,7 @@ class AppPath {
   }
 
   void _bind() {
-    _dataDir = ResolveOnce(
-      system.isIOS ? _appGroupDirectory : supportDirectory,
-    );
+    _dataDir = ResolveOnce(supportDirectory);
     _downloadDir = ResolveOnce(downloadDirectory);
     _tempDir = ResolveOnce(temporaryDirectory);
     cacheDirectory().then(cacheDir.complete);
@@ -53,61 +56,6 @@ class AppPath {
   factory AppPath() {
     _instance ??= AppPath._internal();
     return _instance!;
-  }
-
-  static Future<Directory> _appGroupDirectory() async {
-    String? path;
-    try {
-      path = await const MethodChannel(
-        '$packageName/service',
-      ).invokeMethod<String>('getAppGroupDirectory');
-    } on MissingPluginException {
-      return supportDirectory();
-    }
-    return resolveIOSDataDirectory(path, await supportDirectory());
-  }
-
-  @visibleForTesting
-  static Future<Directory> resolveIOSDataDirectory(
-    String? sharedPath,
-    Directory legacy,
-  ) async {
-    if (sharedPath == null) return legacy;
-    final shared = Directory(sharedPath);
-    await shared.create(recursive: true);
-    if (equals(legacy.absolute.path, shared.absolute.path) ||
-        !await legacy.exists()) {
-      return shared;
-    }
-    final migration = File(join(shared.path, '.legacy-data-migrated'));
-    if (await migration.exists()) return shared;
-    await _copyLegacyData(legacy, shared);
-    await migration.writeAsString('complete', flush: true);
-    return shared;
-  }
-
-  static Future<void> _copyLegacyData(Directory source, Directory target) async {
-    await for (final entry in source.list(followLinks: false)) {
-      final name = basename(entry.path);
-      if (const {
-        'responses',
-        'core-events',
-        'run_time',
-        'shared_state.json',
-        'FlClash.lock',
-      }.contains(name)) {
-        continue;
-      }
-      final destination = join(target.path, name);
-      if (entry is Directory) {
-        final directory = Directory(destination);
-        await directory.create(recursive: true);
-        await _copyLegacyData(entry, directory);
-      } else if (entry is File && !await File(destination).exists()) {
-        final temporary = await entry.copy('$destination.migrating');
-        await temporary.rename(destination);
-      }
-    }
   }
 
   String get executableExtension {
@@ -120,7 +68,7 @@ class AppPath {
   }
 
   String get corePath {
-    return join(executableDirPath, 'FlClashCore$executableExtension');
+    return join(executableDirPath, '$coreFileName$executableExtension');
   }
 
   String get helperPath {
@@ -133,18 +81,43 @@ class AppPath {
   }
 
   Future<String> get homeDirPath async {
+    if (system.isIOS) {
+      final group = await _appGroupPath.value;
+      if (group != null) return join(group, 'home');
+    }
     final directory = await _dataDir.value;
     return directory.path;
   }
+
+  static final _appGroupPath = ResolveOnce<String?>(() async {
+    try {
+      return await const MethodChannel(
+        '$packageName/app',
+      ).invokeMethod<String>('getAppGroupPath');
+    } catch (_) {
+      return null;
+    }
+  });
 
   Future<String> get databasePath async {
     final mHomeDirPath = await homeDirPath;
     return join(mHomeDirPath, 'database.sqlite');
   }
 
+  Future<String> get usageDatabasePath async {
+    final mHomeDirPath = await homeDirPath;
+    return join(mHomeDirPath, 'usage.sqlite');
+  }
+
   Future<String> get tempFilePath async {
     final mTempDir = await _tempDir.value;
     return join(mTempDir.path, 'temp$uniqueId');
+  }
+
+  /// A file the Core is asked to read: an elevated Core reads only inside its
+  /// home directory, so it cannot sit in the system temporary directory.
+  Future<String> get coreTempFilePath async {
+    return join(await homeDirPath, coreTempDirectoryName, 'temp$uniqueId');
   }
 
   /// On Android the app's external downloads directory, the one the system
@@ -172,6 +145,9 @@ class AppPath {
   }
 
   Future<String> get profilesPath async {
+    if (system.isIOS) {
+      return join(await homeDirPath, profilesDirectoryName);
+    }
     final directory = await _dataDir.value;
     return join(directory.path, profilesDirectoryName);
   }

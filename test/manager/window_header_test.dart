@@ -1,20 +1,17 @@
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/window_manager.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/fake_desktop_window.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
-
-const _windowChannel = MethodChannel('window');
 
 const _contentKey = Key('window-header-test-content');
 
@@ -56,7 +53,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    await AppLocalizations.load(const Locale('en'));
+    loadAppLocalizations(const Locale('en'));
   });
 
   group('showsWindowHeader', () {
@@ -141,17 +138,23 @@ void main() {
   group('WindowHeaderBar on Windows', () {
     late ValueNotifier<WindowCaptionState> caption;
     late List<String> events;
+    late List<double> captionWidths;
 
     setUp(() {
       caption = ValueNotifier(const WindowCaptionState());
       events = [];
+      captionWidths = [];
     });
 
     tearDown(() {
       caption.dispose();
     });
 
-    Future<void> pumpBar(WidgetTester tester, {double? width}) async {
+    Future<void> pumpBar(
+      WidgetTester tester, {
+      double? width,
+      Widget? actions,
+    }) async {
       if (width != null) {
         tester.view.physicalSize = Size(width, 600);
         tester.view.devicePixelRatio = 1;
@@ -177,14 +180,17 @@ void main() {
               WindowHeaderBar(
                 height: _windowsHeaderHeight,
                 onDragStart: () => events.add('drag'),
+                onActionsWidthChanged: captionWidths.add,
                 onDoubleTap: () => events.add('maximize'),
-                actions: WindowHeaderActions(
-                  state: caption,
-                  onPin: () => events.add('pin'),
-                  onMinimize: () => events.add('minimize'),
-                  onMaximize: () => events.add('maximize'),
-                  onClose: () => events.add('close'),
-                ),
+                actions:
+                    actions ??
+                    WindowHeaderActions(
+                      state: caption,
+                      onPin: () => events.add('pin'),
+                      onMinimize: () => events.add('minimize'),
+                      onMaximize: () => events.add('maximize'),
+                      onClose: () => events.add('close'),
+                    ),
               ),
             ],
           ),
@@ -233,6 +239,24 @@ void main() {
         reason: 'the buttons spill over the page below the bar',
       );
       expect(actions.right, bar.right);
+    });
+
+    testWidgets('the caption buttons report each width they take once', (
+      tester,
+    ) async {
+      await pumpBar(tester, width: 900);
+
+      final actions = tester.getRect(find.byType(WindowHeaderActions));
+      expect(actions.right, barRect(tester).right);
+      expect(captionWidths, [actions.width]);
+
+      await pumpBar(tester, width: 700);
+      expect(captionWidths, [actions.width]);
+
+      final wider = SizedBox(width: actions.width + 46);
+      await pumpBar(tester, width: 700, actions: wider);
+      await pumpBar(tester, width: 900, actions: wider);
+      expect(captionWidths, [actions.width, actions.width + 46]);
     });
 
     testWidgets('every caption button is drawn inside the bar', (tester) async {
@@ -722,20 +746,7 @@ void main() {
       await tester.pump();
     }
 
-    setUpAll(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_windowChannel, (call) async {
-            return switch (call.method) {
-              'isMaximized' || 'isAlwaysOnTop' || 'isFullScreen' => false,
-              _ => null,
-            };
-          });
-    });
-
-    tearDownAll(() {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(_windowChannel, null);
-    });
+    setUp(() => FakeDesktopWindow().install());
 
     testWidgets('a narrow desktop window carries the header', (tester) async {
       await pumpContainer(tester, version: 15, viewSize: const Size(420, 800));

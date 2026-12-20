@@ -25,7 +25,6 @@ Future<Widget> _buildScrollbar(
   WidgetTester tester,
   ScrollBehavior behavior, {
   required Axis axis,
-  required TargetPlatform platform,
 }) async {
   late Widget result;
   final controller = ScrollController();
@@ -33,7 +32,6 @@ Future<Widget> _buildScrollbar(
 
   await tester.pumpWidget(
     HostApp(
-      theme: ThemeData(platform: platform),
       home: Builder(
         builder: (context) {
           result = behavior.buildScrollbar(
@@ -68,10 +66,9 @@ void main() {
         tester,
         const BaseScrollBehavior(),
         axis: Axis.horizontal,
-        platform: TargetPlatform.macOS,
       );
       expect(result.key, const ValueKey('child'));
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('wraps vertical desktop scrollables in a scrollbar', (
       tester,
@@ -80,17 +77,15 @@ void main() {
         tester,
         const BaseScrollBehavior(),
         axis: Axis.vertical,
-        platform: TargetPlatform.macOS,
       );
       expect(result, isA<Scrollbar>());
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('leaves vertical mobile scrollables unwrapped', (tester) async {
       final result = await _buildScrollbar(
         tester,
         const BaseScrollBehavior(),
         axis: Axis.vertical,
-        platform: TargetPlatform.android,
       );
       expect(result.key, const ValueKey('child'));
     });
@@ -102,10 +97,9 @@ void main() {
         tester,
         const HiddenBarScrollBehavior(),
         axis: Axis.vertical,
-        platform: TargetPlatform.macOS,
       );
       expect(result.key, const ValueKey('child'));
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('ShowBarScrollBehavior wraps vertical scrollables on mobile', (
       tester,
@@ -114,7 +108,6 @@ void main() {
         tester,
         const ShowBarScrollBehavior(),
         axis: Axis.vertical,
-        platform: TargetPlatform.android,
       );
       expect(result, isA<Scrollbar>());
     });
@@ -126,7 +119,6 @@ void main() {
         tester,
         const ShowBarScrollBehavior(),
         axis: Axis.horizontal,
-        platform: TargetPlatform.android,
       );
       expect(result.key, const ValueKey('child'));
     });
@@ -265,5 +257,32 @@ void main() {
 
     expect(find.text('99'), findsOneWidget);
     expect(atEnd.offset, atEnd.position.maxScrollExtent);
+  });
+
+  testWidgets('a reversed list opens at its top in the first frame', (
+    tester,
+  ) async {
+    late ScrollController controller;
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Builder(
+          builder: (context) {
+            controller = sheetScrollController(context);
+            return ListView.builder(
+              controller: controller,
+              reverse: true,
+              itemCount: 100,
+              itemExtent: 50,
+              itemBuilder: (_, index) => Text('$index'),
+            );
+          },
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    expect(find.text('99'), findsOneWidget);
+    expect(controller.offset, controller.position.maxScrollExtent);
   });
 }

@@ -4,16 +4,18 @@ import 'package:fl_clash/common/boot_record.dart';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/preferences.dart';
 
 const _sharedState = SharedState(
+  setupParams: SetupParams(
+    selectedMap: {},
+    options: CoreOptions(testUrl: ''),
+  ),
   stopTip: 'stop',
   startTip: 'start',
-  localNetworkTip: 'local',
   currentProfileName: 'profile',
   stopText: 'stopped',
   onlyStatisticsProxy: true,
@@ -29,25 +31,52 @@ void main() {
     store = await SharedPreferences.getInstance();
   });
 
-  group('applied config md5', () {
+  group('applied config mark', () {
     test(
-      'last page survives reload and unknown labels fall back safely',
+      'round-trips valid, emptyFallback, and none applied config marks',
       () async {
-        await preferences.saveLastPage(PageLabel.profiles);
-        await preferences.rebind();
-        expect(await preferences.getLastPage(), PageLabel.profiles);
-        await store.setString('last-page', 'removed-page');
-        expect(await preferences.getLastPage(), PageLabel.dashboard);
+        expect(
+          await preferences.getAppliedConfigMark(),
+          const AppliedConfigMark.none(),
+        );
+
+        await preferences.saveAppliedConfigMark(
+          const AppliedConfigMark.valid('abc'),
+        );
+        final valid = await preferences.getAppliedConfigMark();
+        expect(valid, const AppliedConfigMark.valid('abc'));
+        expect(valid.kind, AppliedConfigKind.valid);
+        expect(valid.md5, 'abc');
+        expect(valid.isEmptyFallback, isFalse);
+
+        await preferences.saveAppliedConfigMark(
+          const AppliedConfigMark.emptyFallback(),
+        );
+        final empty = await preferences.getAppliedConfigMark();
+        expect(empty, const AppliedConfigMark.emptyFallback());
+        expect(empty.kind, AppliedConfigKind.emptyFallback);
+        expect(empty.md5, isNull);
+        expect(empty.isEmptyFallback, isTrue);
+
+        await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
+        expect(
+          await preferences.getAppliedConfigMark(),
+          const AppliedConfigMark.none(),
+        );
+        expect(store.containsKey(appliedConfigMd5Key), isFalse);
       },
     );
-    test('round-trips a written md5 and forgets a cleared one', () async {
-      expect(await preferences.getAppliedConfigMd5(), isNull);
+  });
 
-      await preferences.saveAppliedConfigMd5('abc');
-      expect(await preferences.getAppliedConfigMd5(), 'abc');
+  group('host credential', () {
+    test('is made once, kept, and stays out of the config', () async {
+      final made = await preferences.getHostCredential();
+      final [user, password] = made.split(':');
+      expect(user, hasLength(16));
+      expect(password, hasLength(32));
+      expect(await preferences.getHostCredential(), made);
 
-      await preferences.saveAppliedConfigMd5(null);
-      expect(store.containsKey(appliedConfigMd5Key), isFalse);
+      expect(store.getKeys(), {hostCredentialKey});
     });
   });
 
@@ -64,11 +93,11 @@ void main() {
   });
 
   group('config', () {
-    test('getConfig returns null when nothing is stored', () async {
-      expect(await preferences.getConfig(), isNull);
+    test('getConfigMap returns null when nothing is stored', () async {
+      expect(await preferences.getConfigMap(), isNull);
     });
 
-    test('saveConfig then getConfig round-trips the model', () async {
+    test('saveConfig then getConfigMap round-trips the model', () async {
       const config = Config(
         themeProps: defaultThemeProps,
         currentProfileId: 42,
@@ -76,10 +105,11 @@ void main() {
       );
 
       expect(await preferences.saveConfig(config), isTrue);
-      final restored = await preferences.getConfig();
+      final stored = await preferences.getConfigMap();
 
-      expect(restored, isNotNull);
-      expect(restored!.currentProfileId, 42);
+      expect(stored, isNotNull);
+      final restored = Config.fromJson(stored!);
+      expect(restored.currentProfileId, 42);
       expect(restored.excludeSSIDs, ['home']);
     });
 
@@ -142,7 +172,7 @@ void main() {
     await preferences.clearPreferences();
 
     expect(await preferences.getVersion(), 0);
-    expect(await preferences.getConfig(), isNull);
+    expect(await preferences.getConfigMap(), isNull);
   });
 
   test('isInit resolves true once shared preferences are available', () async {

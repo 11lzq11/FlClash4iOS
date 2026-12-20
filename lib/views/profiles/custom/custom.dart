@@ -10,6 +10,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/config/dns.dart';
+import 'package:fl_clash/views/profiles/extend/added_rules.dart';
 import 'package:fl_clash/views/config/ntp.dart';
 import 'package:fl_clash/views/config/sniffer.dart';
 import 'package:fl_clash/views/config/tun.dart';
@@ -23,24 +24,12 @@ import 'dialers.dart';
 import 'groups.dart';
 import 'providers.dart';
 import 'rules.dart';
-import '../node_sources.dart';
 
 void showCustomProfileSheet(BuildContext context, int profileId) {
-  showSheet<void>(
-    context: context,
-    props: nestedPagedSheetProps,
-    builder: (_) => NestedPagedSheet(
-      builder: (_) => CustomProfileView(profileId: profileId),
-    ),
+  showNestedSheet<void>(
+    context,
+    builder: (_) => CustomProfileView(profileId: profileId),
   );
-}
-
-void _push(BuildContext context, Widget view) {
-  if (isSheetPage(context)) {
-    Navigator.of(context).push(PagedSheetRoute<void>(builder: (_) => view));
-    return;
-  }
-  BaseNavigator.push(context, view);
 }
 
 Widget _sectionRow(
@@ -70,7 +59,7 @@ Widget _sectionRow(
         const GlyphIcon(AppGlyphs.chevronForward),
       ],
     ),
-    onTap: () => _push(context, view),
+    onTap: () => unawaited(pushNestedPage<void>(context, view)),
   );
 }
 
@@ -99,8 +88,6 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
   var _discarded = false;
   var _discardOnDispose = false;
   var _loaded = false;
-  var _groupsScheduled = false;
-  var _groupsShown = false;
   List<Object?>? _loadedInputs;
   var _edited = false;
   var _importing = false;
@@ -193,18 +180,14 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
         }
       }
       await _profilesAction.importCustomProfile(widget.profileId, config);
-      final dropped = [
-        if (config.droppedSubRules > 0)
-          appLocalizations.customImportDroppedSubRules(
-            config.droppedSubRules,
-            config.droppedSubRules.compact,
-          ),
-      ];
-      if (dropped.isNotEmpty && mounted) {
+      final count = config.skipped;
+      if (count > 0 && mounted) {
         unawaited(
           dialogs.showAlert(
             title: appLocalizations.import,
-            message: TextSpan(text: dropped.join('\n\n')),
+            message: TextSpan(
+              text: appLocalizations.customImportSkipped(count),
+            ),
           ),
         );
       }
@@ -247,7 +230,9 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
   void _handlePreview() {
     final profile = ref.read(profileProvider(widget.profileId));
     if (profile != null) {
-      _push(context, PreviewProfileView(profile: profile));
+      unawaited(
+        pushNestedPage<void>(context, PreviewProfileView(profile: profile)),
+      );
     }
   }
 
@@ -274,79 +259,72 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
             ));
     if (_loaded) {
       _loadedInputs ??= _inputs;
-      _showGroupsNextFrame();
     }
-    return ArrivalHold(
-      ready: _groupsShown,
-      child: PopGuard(
-        onPop: widget.isNew ? _nameBeforeLeaving : null,
-        onPopSuccess: _discardIfUntouched,
-        child: ProfileIdProvider(
-          profileId: profileId,
-          child: Scaffold(
-            title: label,
-            titleMenuItems: [
-              PopupMenuItem(
-                glyph: AppGlyphs.textShort,
-                label: appLocalizations.rename,
-                onPressed: _handleRename,
+    return PopGuard(
+      onPop: widget.isNew ? _nameBeforeLeaving : null,
+      onPopSuccess: _discardIfUntouched,
+      child: ProfileIdProvider(
+        profileId: profileId,
+        child: Scaffold(
+          title: label,
+          titleMenuItems: [
+            PopupMenuItem(
+              glyph: AppGlyphs.textShort,
+              label: appLocalizations.rename,
+              onPressed: _handleRename,
+            ),
+            PopupMenuItem(
+              glyph: AppGlyphs.eye,
+              label: appLocalizations.runtimeConfig,
+              onPressed: _handlePreview,
+            ),
+          ],
+          isLoading: _importing,
+          actions: [
+            PopupAnchor(
+              targetBuilder: (open) => FilledButton(
+                onPressed: _loaded && !_importing ? open : null,
+                child: Text(appLocalizations.import),
               ),
-              PopupMenuItem(
-                glyph: AppGlyphs.eye,
-                label: appLocalizations.runtimeConfig,
-                onPressed: _handlePreview,
+              popupBuilder: (_) => PopupMenu(
+                items: [
+                  PopupMenuItem(
+                    glyph: AppGlyphs.cloudDownload,
+                    label: appLocalizations.importUrl,
+                    onPressed: _handleImportFromUrl,
+                  ),
+                  PopupMenuItem(
+                    glyph: AppGlyphs.importFile,
+                    label: appLocalizations.importFile,
+                    onPressed: _handleImportFromFile,
+                  ),
+                ],
               ),
-            ],
-            isLoading: _importing,
-            actions: [
-              PopupAnchor(
-                targetBuilder: (open) => FilledButton(
-                  onPressed: _loaded && !_importing ? open : null,
-                  child: Text(appLocalizations.import),
-                ),
-                popupBuilder: (_) => PopupMenu(
-                  items: [
-                    PopupMenuItem(
-                      glyph: AppGlyphs.cloudDownload,
-                      label: appLocalizations.importUrl,
-                      onPressed: _handleImportFromUrl,
+            ),
+          ],
+          body: NullStatusSwitcher(
+            isLoading: !_loaded,
+            child: ScrollConfiguration(
+              behavior: const ShowBarScrollBehavior(),
+              child: ArrivalCacheExtentBuilder(
+                builder: (cacheExtent) => CustomScrollView(
+                  scrollCacheExtent: cacheExtent,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: context.sectionsTopPadding),
                     ),
-                    PopupMenuItem(
-                      glyph: AppGlyphs.importFile,
-                      label: appLocalizations.importFile,
-                      onPressed: _handleImportFromFile,
+                    SliverPadding(
+                      padding: context.listInsets.page().copyWith(
+                        bottom: 24 + context.bottomInset,
+                      ),
+                      sliver: SliverMainAxisGroup(
+                        slivers: [
+                          SliverToBoxAdapter(child: _overview),
+                          NextFrame.sliver(child: _groups),
+                        ],
+                      ),
                     ),
                   ],
-                ),
-              ),
-            ],
-            body: NullStatusSwitcher(
-              isLoading: !_loaded,
-              loadingStatus: const NullStatus(
-                illustration: NullStatusIllustration.profile,
-              ),
-              child: ScrollConfiguration(
-                behavior: const ShowBarScrollBehavior(),
-                child: ArrivalCacheExtentBuilder(
-                  builder: (cacheExtent) => CustomScrollView(
-                    scrollCacheExtent: cacheExtent,
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: SizedBox(height: context.sectionsTopPadding),
-                      ),
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                        ).copyWith(bottom: 24 + context.bottomInset),
-                        sliver: SliverMainAxisGroup(
-                          slivers: [
-                            SliverToBoxAdapter(child: _overview),
-                            if (_groupsShown) _groups,
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
@@ -354,20 +332,6 @@ class _CustomProfileViewState extends ConsumerState<CustomProfileView> {
         ),
       ),
     );
-  }
-
-  // The groups come a frame after the overview, while the push still holds:
-  // built in one frame, the first screen overran it on a phone.
-  void _showGroupsNextFrame() {
-    if (_groupsScheduled) {
-      return;
-    }
-    _groupsScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        setState(() => _groupsShown = true);
-      }
-    });
   }
 
   @override
@@ -476,13 +440,6 @@ class _Overview extends ConsumerWidget {
         ),
         generateSection(
           items: [
-            _sectionRow(
-              context,
-              AppGlyphs.proxies,
-              appLocalizations.proxies,
-              const SizedBox.shrink(),
-              NodeSourcesView(profileId: profileId),
-            ),
             row(0, _CountText(count: ruleNum, issueCount: issueCounts.rules)),
             row(
               1,
@@ -561,7 +518,7 @@ class _MoreSectionsView extends ConsumerWidget {
     return Scaffold(
       title: appLocalizations.more,
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
+        padding: context.listInsets.page().copyWith(
           top: context.sectionsTopPadding,
           bottom: 16 + context.bottomInset,
         ),
@@ -618,6 +575,7 @@ class _MoreSectionsView extends ConsumerWidget {
                 ),
             ],
           ),
+          ExitsSection(profileId, modulesOnly: true),
         ],
       ),
     );

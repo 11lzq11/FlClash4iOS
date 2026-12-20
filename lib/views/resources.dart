@@ -4,7 +4,7 @@ import 'dart:isolate';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/features/mitm/module_editor.dart';
+import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -93,7 +93,7 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
     modules: [
       for (final module
           in ref.read(mitmModulesProvider).value ?? <MitmModule>[])
-        if (mitmFeature && module.isRemote) module,
+        if (module.isRemote) module,
     ],
   );
 
@@ -192,13 +192,10 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
       ],
       body: NullStatusSwitcher(
         isLoading: resources == null,
-        loadingStatus: const NullStatus(
-          illustration: NullStatusIllustration.data,
-        ),
         child: CustomScrollView(
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
+              padding: context.listInsets.page().copyWith(
                 top: context.sectionsTopPadding,
                 bottom: 16 + context.bottomInset,
               ),
@@ -258,13 +255,12 @@ class _ResourcesViewState extends ConsumerState<ResourcesView> {
                       key: ValueKey(script.id),
                     ),
                   ),
-                  if (mitmFeature)
-                    generateSliverSection(
-                      title: appLocalizations.mitmModules,
-                      items: modules,
-                      itemBuilder: (module) =>
-                          _ModuleItem(module, key: ValueKey(module.id)),
-                    ),
+                  generateSliverSection(
+                    title: appLocalizations.mitmModules,
+                    items: modules,
+                    itemBuilder: (module) =>
+                        _ModuleItem(module, key: ValueKey(module.id)),
+                  ),
                 ],
               ),
             ),
@@ -444,7 +440,6 @@ class _FileInfoBuilderState extends ConsumerState<_FileInfoBuilder> {
 String _geoFileName(GeoResource type) => switch (type) {
   GeoResource.MMDB => MMDB,
   GeoResource.ASN => ASN,
-  GeoResource.GEOIP => GEOIP,
   GeoResource.GEOSITE => GEOSITE,
 };
 
@@ -634,7 +629,7 @@ class _ScriptItem extends ConsumerWidget {
         lastUpdateTime: script.lastUpdateTime,
         isUpdating: isUpdating,
         onSync: () =>
-            ref.read(resourcesActionProvider.notifier).updateScript(script),
+            ref.read(scriptsActionProvider.notifier).updateScript(script),
       ),
     );
   }
@@ -653,7 +648,14 @@ class _ModuleItem extends ConsumerWidget {
       chip: null,
       lastUpdateTime: module.lastUpdateTime,
       isUpdating: ref.watch(isUpdatingProvider(module.updatingKey)),
-      onSync: () => updateMitmModule(ref, module),
+      onSync: () async {
+        final updated = await ref
+            .read(mitmModulesActionProvider.notifier)
+            .updateModule(module);
+        if (context.mounted) {
+          await offerMitmModule(ref, updated);
+        }
+      },
     );
   }
 }
@@ -678,6 +680,7 @@ class UpdateGeoUrlFormDialog extends StatelessWidget {
       title: title,
       value: url,
       resetValue: defaultValue,
+      keyboardType: TextInputType.url,
       inputFormatters: TextInputLimits.limit(TextInputLimits.url),
       validator: (value) {
         if (value == null || value.isEmpty) {

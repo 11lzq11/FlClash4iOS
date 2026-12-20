@@ -21,6 +21,7 @@ Future<YamlMap> _tunOf({
   required Map<String, dynamic> rawConfig,
   ProfileOverrides overrides = _overrides,
   bool bypassPrivateRoute = false,
+  String os = 'linux',
 }) async {
   final result = await makeRealProfileTask(
     MakeRealProfileState(
@@ -31,6 +32,7 @@ Future<YamlMap> _tunOf({
       overrides: overrides,
       bypassPrivateRoute: bypassPrivateRoute,
       appendSystemDns: false,
+      os: os,
       proxyGroups: const [],
       rules: const [],
       addedRules: const [],
@@ -42,6 +44,19 @@ Future<YamlMap> _tunOf({
 }
 
 void main() {
+  test('adds no DNS mode, which Concord does not read', () async {
+    final macos = await _tunOf(rawConfig: {}, os: 'macos');
+    final picked = await _tunOf(
+      rawConfig: {
+        'tun': {'dns-mode': 'disabled'},
+      },
+      os: 'macos',
+    );
+
+    expect(macos.containsKey('dns-mode'), isFalse);
+    expect(picked['dns-mode'], 'disabled');
+  });
+
   test('writes the selected keys beside the network settings', () async {
     final tun = await _tunOf(rawConfig: {});
 

@@ -65,7 +65,6 @@ Future<Rect> _pumpBar(
   WidgetTester tester, {
   required Widget child,
   required Size view,
-  required TargetPlatform platform,
 }) async {
   tester.view.physicalSize = view;
   tester.view.devicePixelRatio = 1;
@@ -80,19 +79,21 @@ Future<Rect> _pumpBar(
           HostPageRoute<void>(builder: (_) => page),
         ],
       ),
-      child: Theme(
-        data: ThemeData(platform: platform),
-        child: child,
-      ),
+      child: child,
     ),
   );
   await tester.pumpAndSettle();
   return tester.getRect(find.byType(NavigationToolbar).first);
 }
 
+double _insetOf(WidgetTester tester, bool compact) => appBarActionInset(
+  tester.element(find.byType(NavigationToolbar).first),
+  compact,
+);
+
 void main() {
   for (final view in _views.entries) {
-    final inset = appBarActionInset(view.value == _mobile);
+    final compact = view.value == _mobile;
 
     for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
       testWidgets(
@@ -101,7 +102,6 @@ void main() {
           final bar = await _pumpBar(
             tester,
             view: view.value,
-            platform: platform,
             child: const Scaffold(
               title: 'Title',
               actions: [
@@ -115,9 +115,10 @@ void main() {
             _container(find.widgetWithGlyph(IconButton, AppGlyphs.sync)),
           );
 
-          expect(leading.left, inset);
-          expect(bar.right - action.right, inset);
+          expect(leading.left, _insetOf(tester, compact));
+          expect(bar.right - action.right, _insetOf(tester, compact));
         },
+        variant: TargetPlatformVariant.only(platform),
       );
 
       testWidgets(
@@ -127,7 +128,6 @@ void main() {
           final bar = await _pumpBar(
             tester,
             view: view.value,
-            platform: platform,
             child: const SheetProvider(
               type: SheetType.page,
               child: Scaffold(
@@ -149,9 +149,10 @@ void main() {
             _container(find.widgetWithGlyph(IconButton, AppGlyphs.sync)),
           );
 
-          expect(leading.left, inset);
-          expect(bar.right - action.right, inset);
+          expect(leading.left, _insetOf(tester, compact));
+          expect(bar.right - action.right, _insetOf(tester, compact));
         },
+        variant: TargetPlatformVariant.only(platform),
       );
     }
 
@@ -161,7 +162,6 @@ void main() {
         final bar = await _pumpBar(
           tester,
           view: view.value,
-          platform: TargetPlatform.android,
           child: const Scaffold(
             title: 'Title',
             actions: [FilledButton(onPressed: _noop, child: Text('Add'))],
@@ -174,7 +174,7 @@ void main() {
         expect(leading.width, leading.height);
         expect(action.height, leading.height);
         expect(action.width, greaterThan(action.height));
-        expect(bar.right - action.right, inset);
+        expect(bar.right - action.right, _insetOf(tester, compact));
       },
     );
   }
@@ -183,7 +183,6 @@ void main() {
     final bar = await _pumpBar(
       tester,
       view: _desktop,
-      platform: TargetPlatform.android,
       child: const Scaffold(
         title: 'Title',
         iconActions: [
@@ -206,7 +205,7 @@ void main() {
       findsOneWidget,
     );
     expect(tester.getSize(group).height, leading.height);
-    expect(bar.right - tester.getRect(group).right, appBarActionInset(false));
+    expect(bar.right - tester.getRect(group).right, _insetOf(tester, false));
   });
 
   testWidgets('on glass a group is one pane, and a lone button its own', (
@@ -215,7 +214,6 @@ void main() {
     await _pumpBar(
       tester,
       view: _desktop,
-      platform: TargetPlatform.android,
       child: const LiquidGlassScope(
         enabled: true,
         child: Scaffold(
@@ -248,7 +246,6 @@ void main() {
     await _pumpBar(
       tester,
       view: _desktop,
-      platform: TargetPlatform.android,
       child: const Scaffold(
         title: 'Title',
         iconActions: [
@@ -340,7 +337,6 @@ void main() {
     await _pumpBar(
       tester,
       view: _desktop,
-      platform: TargetPlatform.android,
       child: const Scaffold(
         title: 'Title',
         actions: [
@@ -375,7 +371,6 @@ void main() {
       await _pumpBar(
         tester,
         view: _mobile,
-        platform: TargetPlatform.android,
         child: SheetProvider(
           type: type,
           child: const Scaffold(
@@ -419,7 +414,6 @@ void main() {
       final bar = await _pumpBar(
         tester,
         view: view,
-        platform: TargetPlatform.android,
         child: type == null
             ? scaffold
             : SheetProvider(type: type, child: scaffold),
@@ -436,7 +430,7 @@ void main() {
       } else {
         expect(title.center.dx, lessThan(bar.center.dx));
       }
-      expect(bar.right - action.right, appBarActionInset(compact));
+      expect(bar.right - action.right, _insetOf(tester, compact));
     });
   }
 
@@ -479,7 +473,6 @@ void main() {
         final bar = await _pumpBar(
           tester,
           view: type == SheetType.bottomSheet ? _mobile : _desktop,
-          platform: TargetPlatform.android,
           child: SheetProvider(type: type, child: scaffold),
         );
         final close = tester.getRect(
@@ -527,18 +520,13 @@ void main() {
     testWidgets('$name sets its title a margin past the back button', (
       tester,
     ) async {
-      await _pumpBar(
-        tester,
-        view: view,
-        platform: TargetPlatform.android,
-        child: scaffold,
-      );
+      await _pumpBar(tester, view: view, child: scaffold);
       final back = tester.getRect(_container(_back));
       final title = tester.getRect(
         find.descendant(of: find.byType(AppBar), matching: find.text('Title')),
       );
 
-      expect(title.left - back.right, appBarActionInset(compact));
+      expect(title.left - back.right, _insetOf(tester, compact));
     });
   }
 
@@ -553,7 +541,6 @@ void main() {
       await _pumpBar(
         tester,
         view: view,
-        platform: TargetPlatform.android,
         child: Scaffold(
           title: title,
           actions: const [
@@ -568,8 +555,8 @@ void main() {
         _container(find.widgetWithGlyph(IconButton, AppGlyphs.sync)),
       );
 
-      expect(rect.left - back.right, appBarActionInset(compact));
-      expect(action.left - rect.right, appBarActionInset(compact));
+      expect(rect.left - back.right, _insetOf(tester, compact));
+      expect(action.left - rect.right, _insetOf(tester, compact));
     });
   }
 
@@ -623,11 +610,11 @@ void main() {
     );
 
     expect(find.text('Title'), findsNothing);
-    expect(field.left, appBarActionInset(true));
+    expect(field.left, _insetOf(tester, true));
     expect(field.height, TonalButtonSize.bar.button);
     expect(field.center.dy, button.center.dy);
     expect(cancel.left - field.right, 12);
-    expect(cancel.right, _mobile.width - appBarActionInset(true));
+    expect(cancel.right, _mobile.width - _insetOf(tester, true));
     expect(cancel.center.dy, button.center.dy);
   });
 
@@ -637,7 +624,6 @@ void main() {
     await _pumpBar(
       tester,
       view: _desktop,
-      platform: TargetPlatform.macOS,
       child: Scaffold(
         title: 'Title',
         searchState: AppBarSearchState(onSearch: (_) {}),
@@ -656,5 +642,5 @@ void main() {
     expect(field.size, Size(280, TonalButtonSize.bar.button));
     expect(field.right, button.right);
     expect(field.center.dy, button.center.dy);
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 }

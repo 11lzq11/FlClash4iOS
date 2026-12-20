@@ -40,6 +40,19 @@ const desktopPlatforms = [
 
 enum GroupName { GLOBAL }
 
+enum TrafficFeed { off, everySecond, changesOnly }
+
+/// Why a dial failed, spelled as the Core sends it. `handshake`: the path to the
+/// target opened but the exchange over it failed.
+enum ConnectionFailureKind {
+  timeout,
+  refused,
+  unreachable,
+  dns,
+  handshake,
+  other,
+}
+
 enum GroupType {
   @JsonValue('select')
   Selector('select'),
@@ -50,7 +63,9 @@ enum GroupType {
   @JsonValue('load-balance')
   LoadBalance('load-balance'),
   @JsonValue('relay')
-  Relay('relay');
+  Relay('relay'),
+  @JsonValue('smart')
+  Smart('smart');
 
   final String value;
 
@@ -63,6 +78,7 @@ enum GroupType {
       'fallback' => Fallback,
       'load-balance' || 'loadbalance' => LoadBalance,
       'relay' => Relay,
+      'smart' => Smart,
       String() => throw UnimplementedError(),
     };
   }
@@ -104,7 +120,11 @@ extension GroupTypeExtension on GroupType {
       GroupType.values.map((e) => e.toString().split('.').last).toList();
 
   bool get isComputedSelected {
-    return [GroupType.URLTest, GroupType.Fallback].contains(this);
+    return [
+      GroupType.URLTest,
+      GroupType.Fallback,
+      GroupType.Smart,
+    ].contains(this);
   }
 
   static GroupType? getGroupType(String value) {
@@ -122,7 +142,7 @@ enum ViewMode { mobile, laptop, desktop }
 
 enum LogLevel { debug, info, warning, error, silent }
 
-enum RecordTone { neutral, warning, error }
+enum RecordTone { neutral, success, warning, error }
 
 enum RecordFacetKind {
   network,
@@ -137,12 +157,11 @@ enum RecordFacetKind {
   rcode,
 }
 
-enum RecordGrouping { app, host, rule, exit }
-
 extension RecordToneExt on RecordTone {
   Color? accentColor(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return switch (this) {
+      RecordTone.success => colorScheme.success,
       RecordTone.warning => colorScheme.warning,
       RecordTone.error => colorScheme.error,
       RecordTone.neutral => null,
@@ -153,6 +172,7 @@ extension RecordToneExt on RecordTone {
     final colorScheme = Theme.of(context).colorScheme;
     return switch (this) {
       RecordTone.neutral => colorScheme.onSurfaceVariant,
+      RecordTone.success => colorScheme.onSuccessContainer,
       RecordTone.warning => colorScheme.onWarningContainer,
       RecordTone.error => colorScheme.onErrorContainer,
     };
@@ -162,6 +182,7 @@ extension RecordToneExt on RecordTone {
     final colorScheme = Theme.of(context).colorScheme;
     return switch (this) {
       RecordTone.neutral => context.raisedSurfaceLevel.colorOf(colorScheme),
+      RecordTone.success => colorScheme.successContainer,
       RecordTone.warning => colorScheme.warningContainer,
       RecordTone.error => colorScheme.errorContainer,
     };
@@ -173,8 +194,6 @@ enum TrafficUnit { B, KB, MB, GB, TB }
 enum NavigationItemMode { mobile, desktop, more, moreFull }
 
 enum ProxiesSortType { none, delay, name }
-
-enum TunStack { gvisor, system, mixed, mips }
 
 enum AccessControlMode { acceptSelected, rejectSelected }
 
@@ -189,20 +208,7 @@ enum ResultType {
   error,
 }
 
-enum CoreEventType {
-  log,
-  delay,
-  request,
-  requestTraffic,
-  dns,
-  loaded,
-  crash,
-  geoUpdate,
-  routeChanged,
-  dialerLoop,
-}
-
-enum FindProcessMode { always, off }
+enum FindProcessMode { always, strict }
 
 enum InterfaceNameMode { clear, follow, custom }
 
@@ -283,8 +289,12 @@ enum DnsOverrideKey with OverrideKey {
   /// groups or rule sets, which change with every update.
   static const normalProfileKeys = {
     listen,
+    useHosts,
+    useSystemHosts,
     ipv6,
+    respectRules,
     preferH3,
+    cacheAlgorithm,
     enhancedMode,
     fakeIpFilter,
     fakeIpFilterMode,
@@ -345,7 +355,6 @@ enum TunOverrideKey with OverrideKey {
   dnsHijack('dns-hijack'),
   udpTimeout('udp-timeout'),
   disableIcmpForwarding('disable-icmp-forwarding'),
-  gso('gso'),
   includeInterface('include-interface'),
   excludeInterface('exclude-interface'),
   includeUid('include-uid'),
@@ -366,8 +375,7 @@ enum GeneralOverrideKey with OverrideKey {
   testUrl('test-url'),
   unifiedDelay('unified-delay'),
   tcpConcurrent('tcp-concurrent'),
-  ipv6('ipv6'),
-  geodataLoader('geodata-loader');
+  ipv6('ipv6');
 
   const GeneralOverrideKey(this.path);
 
@@ -426,28 +434,26 @@ enum EditorFontSize {
   const EditorFontSize(this.value);
 }
 
-enum AuthorizeCode { none, success, error }
-
-enum TunAuthorizationState { none, authorized, unauthorized }
+enum AuthorizeCode { none, success, error, insecureInstallDir }
 
 enum FunctionTag {
+  scriptNotification,
   updateConfig,
   updateGroups,
   applyProfile,
   savePreferences,
   changeProxy,
-  updateDelay,
   autoLaunch,
   logs,
   requests,
   dnsQueries,
-  loadedProvider,
   saveSharedFile,
   suspend,
   coreErrorNotifier,
   dialerLoopNotifier,
   reloadPackages,
   networkChange,
+  configWarnings,
 }
 
 enum DashboardWidget {
@@ -461,18 +467,45 @@ enum DashboardWidget {
   proxyGroups,
   connectionStats,
   intranetIp,
-  memoryInfo;
+  memoryInfo,
+  usageToday;
 
   final List<SupportPlatform> platforms;
 
   const DashboardWidget({this.platforms = SupportPlatform.values});
 }
 
+/// How [DashboardWidget.currentOutbound] looks: its backdrop and start button.
+enum StatusCardStyle { classic, bloom }
+
+enum UsagePeriod { day, week, month }
+
+enum RequestsSegment { connections, http, dns }
+
+/// A dashboard card's list, which the requests page can be opened on.
+enum RequestsEntry { activeConnections, recentConnections, dns }
+
+/// Each largest first: the newest, the most traffic, the fastest.
+enum ConnectionOrder { time, total, speed }
+
 enum DnsQueryInitiator { app, rule, direct, proxy, other }
+
+enum ConnectionEndReason {
+  local,
+  remote,
+  finished,
+  timeout,
+  reset,
+  core,
+  error,
+  failed,
+}
 
 enum IpType { residential, mobile, business, hosting }
 
 enum IpQualityLevel { good, normal, risky }
+
+enum IpFlag { vpn, proxy, tor, abuser }
 
 enum IpQualitySource {
   identMe('ident.me'),
@@ -489,15 +522,11 @@ enum IpQualitySource {
 
 enum IpQualitySourceStatus { noType, timeout, rateLimited, failed, ipMismatch }
 
-enum GeodataLoader { standard, memconservative }
-
 enum GeoResource {
   @JsonValue('mmdb')
   MMDB,
   @JsonValue('asn')
   ASN,
-  @JsonValue('geoip')
-  GEOIP,
   @JsonValue('geosite')
   GEOSITE;
 
@@ -505,7 +534,6 @@ enum GeoResource {
     return switch (value) {
       'mmdb' => GeoResource.MMDB,
       'asn' => GeoResource.ASN,
-      'geo-ip' || 'geoip' => GeoResource.GEOIP,
       'geo-site' || 'geosite' => GeoResource.GEOSITE,
       _ => throw ArgumentError.value(value, 'value', 'Invalid geo resource'),
     };
@@ -517,7 +545,6 @@ extension GeoResourceExt on GeoResource {
     return switch (this) {
       GeoResource.MMDB => 'mmdb',
       GeoResource.ASN => 'asn',
-      GeoResource.GEOIP => 'geoip',
       GeoResource.GEOSITE => 'geosite',
     };
   }
@@ -534,6 +561,7 @@ enum PageLabel {
   requests,
   resources,
   dns,
+  usage,
 }
 
 enum RuleAction {
@@ -668,7 +696,17 @@ extension RuleActionExt on RuleAction {
   }
 }
 
-enum ProxyFieldKind { text, secret, number, toggle, choice, list, map }
+enum ProxyFieldKind {
+  text,
+  secret,
+  number,
+  toggle,
+  choice,
+  list,
+  map,
+  certificate,
+  privateKey,
+}
 
 /// A key of a proxy definition the form edits, at [path] since the core reads
 /// transport, TLS and plugin settings from maps of their own.
@@ -679,19 +717,39 @@ enum ProxyField {
   psk(['psk'], ProxyFieldKind.secret),
   key(['key'], ProxyFieldKind.secret),
   privateKey(['private-key'], ProxyFieldKind.secret),
+  sshPrivateKey(['private-key'], ProxyFieldKind.privateKey),
   publicKey(['public-key']),
+  ca(['ca'], ProxyFieldKind.certificate),
+  openVpnCert.extra(['cert'], ProxyFieldKind.certificate),
+  openVpnKey.extra(['key'], ProxyFieldKind.privateKey),
+  tlsAuth.extra(['tls-auth'], ProxyFieldKind.privateKey),
+  tlsCrypt.extra(['tls-crypt'], ProxyFieldKind.privateKey),
+  tlsCryptV2.extra(['tls-crypt-v2'], ProxyFieldKind.privateKey),
   privateKeyPassphrase(['private-key-passphrase'], ProxyFieldKind.secret),
   preSharedKey(['pre-shared-key'], ProxyFieldKind.secret),
   authStr(['auth-str'], ProxyFieldKind.secret),
+  token.extra(['token'], ProxyFieldKind.secret),
+  hysteriaAuth.extra(['auth'], ProxyFieldKind.secret),
+  userkey.extra(['userkey'], ProxyFieldKind.secret),
   cipher(['cipher'], ProxyFieldKind.choice),
   alterId(['alterId'], ProxyFieldKind.number),
+  openVpnProto.extra(['proto'], ProxyFieldKind.choice),
+  openVpnAuth.extra(['auth'], ProxyFieldKind.choice),
   protocol(['protocol'], ProxyFieldKind.choice),
   obfs(['obfs'], ProxyFieldKind.choice),
   transport(['transport'], ProxyFieldKind.choice),
   up(['up']),
   down(['down']),
+  upSpeed.extra(['up-speed'], ProxyFieldKind.number),
+  downSpeed.extra(['down-speed'], ProxyFieldKind.number),
   network(['network'], ProxyFieldKind.choice),
   flow(['flow'], ProxyFieldKind.choice),
+  encryption.extra(['encryption']),
+  packetEncoding.extra(['packet-encoding'], ProxyFieldKind.choice),
+  xudp.extra(['xudp'], ProxyFieldKind.toggle),
+  packetAddr.extra(['packet-addr'], ProxyFieldKind.toggle),
+  globalPadding.extra(['global-padding'], ProxyFieldKind.toggle),
+  authenticatedLength.extra(['authenticated-length'], ProxyFieldKind.toggle),
   wsPath(['ws-opts', 'path']),
   wsHost(['ws-opts', 'headers', 'Host']),
   wsHeaders(['ws-opts', 'headers'], ProxyFieldKind.map),
@@ -709,22 +767,79 @@ enum ProxyField {
   h2Host(['h2-opts', 'host'], ProxyFieldKind.list),
   h2Path(['h2-opts', 'path']),
   grpcServiceName(['grpc-opts', 'grpc-service-name']),
+  grpcUserAgent.extra(['grpc-opts', 'grpc-user-agent']),
+  grpcPingInterval.extra(['grpc-opts', 'ping-interval'], ProxyFieldKind.number),
+  grpcMaxConnections.extra([
+    'grpc-opts',
+    'max-connections',
+  ], ProxyFieldKind.number),
+  grpcMinStreams.extra(['grpc-opts', 'min-streams'], ProxyFieldKind.number),
+  grpcMaxStreams.extra(['grpc-opts', 'max-streams'], ProxyFieldKind.number),
   xhttpPath(['xhttp-opts', 'path']),
   xhttpHost(['xhttp-opts', 'host']),
+  xhttpMode.extra(['xhttp-opts', 'mode'], ProxyFieldKind.choice),
+  xhttpHeaders.extra(['xhttp-opts', 'headers'], ProxyFieldKind.map),
+  xhttpNoGrpcHeader.extra([
+    'xhttp-opts',
+    'no-grpc-header',
+  ], ProxyFieldKind.toggle),
+  xhttpPaddingBytes.extra(['xhttp-opts', 'x-padding-bytes']),
+  xhttpPaddingObfsMode.extra([
+    'xhttp-opts',
+    'x-padding-obfs-mode',
+  ], ProxyFieldKind.toggle),
+  xhttpPaddingKey.extra(['xhttp-opts', 'x-padding-key']),
+  xhttpPaddingHeader.extra(['xhttp-opts', 'x-padding-header']),
+  xhttpPaddingPlacement.extra(['xhttp-opts', 'x-padding-placement']),
+  xhttpPaddingMethod.extra(['xhttp-opts', 'x-padding-method']),
+  xhttpUplinkMethod.extra(['xhttp-opts', 'uplink-http-method']),
+  xhttpSessionPlacement.extra(['xhttp-opts', 'session-placement']),
+  xhttpSessionKey.extra(['xhttp-opts', 'session-key']),
+  xhttpSessionTable.extra(['xhttp-opts', 'session-table']),
+  xhttpSessionLength.extra(['xhttp-opts', 'session-length']),
+  xhttpSeqPlacement.extra(['xhttp-opts', 'seq-placement']),
+  xhttpSeqKey.extra(['xhttp-opts', 'seq-key']),
+  xhttpUplinkDataPlacement.extra(['xhttp-opts', 'uplink-data-placement']),
+  xhttpUplinkDataKey.extra(['xhttp-opts', 'uplink-data-key']),
+  xhttpUplinkChunkSize.extra(['xhttp-opts', 'uplink-chunk-size']),
+  xhttpMaxPostBytes.extra(['xhttp-opts', 'sc-max-each-post-bytes']),
+  xhttpMinPostsInterval.extra(['xhttp-opts', 'sc-min-posts-interval-ms']),
+  xhttpReuse.extra(['xhttp-opts', 'reuse-settings'], ProxyFieldKind.map),
   mkcpSeed(['mkcp-opts', 'seed'], ProxyFieldKind.secret),
   mkcpHeader(['mkcp-opts', 'header'], ProxyFieldKind.choice),
   mekyaUrl(['mekya-opts', 'url']),
+  masqueNetwork.extra(['network'], ProxyFieldKind.choice),
+  masqueUri.extra(['uri']),
   headers(['headers'], ProxyFieldKind.map),
   tls(['tls'], ProxyFieldKind.toggle),
   sni(['sni']),
   servername(['servername']),
   alpn(['alpn'], ProxyFieldKind.list),
   skipCertVerify(['skip-cert-verify'], ProxyFieldKind.toggle),
+  disableSni.extra(['disable-sni'], ProxyFieldKind.toggle),
+  fingerprint.extra(['fingerprint']),
+  certificate.extra(['certificate'], ProxyFieldKind.certificate),
+  clientPrivateKey.extra(['private-key'], ProxyFieldKind.privateKey),
+  nameCertVerify.extra(['name-cert-verify']),
   clientFingerprint(['client-fingerprint'], ProxyFieldKind.choice),
   realityPublicKey(['reality-opts', 'public-key']),
   realityShortId(['reality-opts', 'short-id']),
+  realityMlkem.extra([
+    'reality-opts',
+    'support-x25519mlkem768',
+  ], ProxyFieldKind.toggle),
+  ech.extra(['ech-opts', 'enable'], ProxyFieldKind.toggle),
+  echConfig.extra(['ech-opts', 'config']),
+  echQueryServerName.extra(['ech-opts', 'query-server-name']),
+  shadowTlsPassword.extra([
+    'shadow-tls-opts',
+    'password',
+  ], ProxyFieldKind.secret),
+  shadowTlsVersion.extra(['shadow-tls-opts', 'version'], ProxyFieldKind.number),
+  jlsUsername.extra(['jls-opts', 'username']),
+  jlsPassword.extra(['jls-opts', 'password'], ProxyFieldKind.secret),
   plugin(['plugin'], ProxyFieldKind.choice),
-  pluginMode(['plugin-opts', 'mode']),
+  pluginMode(['plugin-opts', 'mode'], ProxyFieldKind.choice),
   pluginHost(['plugin-opts', 'host']),
   pluginPath(['plugin-opts', 'path']),
   pluginUsername(['plugin-opts', 'username']),
@@ -740,35 +855,201 @@ enum ProxyField {
     'plugin-opts',
     'skip-cert-verify',
   ], ProxyFieldKind.toggle),
+  pluginFingerprint.extra(['plugin-opts', 'fingerprint']),
+  pluginCertificate.extra([
+    'plugin-opts',
+    'certificate',
+  ], ProxyFieldKind.certificate),
+  pluginPrivateKey.extra([
+    'plugin-opts',
+    'private-key',
+  ], ProxyFieldKind.privateKey),
+  pluginNameCertVerify.extra(['plugin-opts', 'name-cert-verify']),
+  pluginAlpn.extra(['plugin-opts', 'alpn'], ProxyFieldKind.list),
+  pluginHeaders.extra(['plugin-opts', 'headers'], ProxyFieldKind.map),
+  pluginHttpUpgrade.extra([
+    'plugin-opts',
+    'v2ray-http-upgrade',
+  ], ProxyFieldKind.toggle),
+  pluginHttpUpgradeFastOpen.extra([
+    'plugin-opts',
+    'v2ray-http-upgrade-fast-open',
+  ], ProxyFieldKind.toggle),
+  pluginEch.extra(['plugin-opts', 'ech-opts', 'enable'], ProxyFieldKind.toggle),
+  pluginEchConfig.extra(['plugin-opts', 'ech-opts', 'config']),
+  pluginEchQueryServerName.extra([
+    'plugin-opts',
+    'ech-opts',
+    'query-server-name',
+  ]),
   udpOverTcp(['udp-over-tcp'], ProxyFieldKind.toggle),
+  udpOverTcpVersion.extra(['udp-over-tcp-version'], ProxyFieldKind.number),
+  trojanSs.extra(['ss-opts', 'enabled'], ProxyFieldKind.toggle),
+  trojanSsMethod(['ss-opts', 'method'], ProxyFieldKind.choice),
+  trojanSsPassword(['ss-opts', 'password'], ProxyFieldKind.secret),
   protocolParam(['protocol-param']),
   obfsParam(['obfs-param']),
   obfsPassword(['obfs-password'], ProxyFieldKind.secret),
   obfsSecret(['obfs'], ProxyFieldKind.secret),
   obfsMode(['obfs-opts', 'mode'], ProxyFieldKind.choice),
   obfsHost(['obfs-opts', 'host']),
+  obfsOptsUsername(['obfs-opts', 'username']),
+  obfsOptsPassword(['obfs-opts', 'password'], ProxyFieldKind.secret),
+  obfsOptsVersion(['obfs-opts', 'version'], ProxyFieldKind.number),
+  obfsOptsAlpn.extra(['obfs-opts', 'alpn'], ProxyFieldKind.list),
+  obfsOptsFingerprint.extra(['obfs-opts', 'fingerprint']),
+  obfsOptsCertificate.extra([
+    'obfs-opts',
+    'certificate',
+  ], ProxyFieldKind.certificate),
+  obfsOptsPrivateKey.extra([
+    'obfs-opts',
+    'private-key',
+  ], ProxyFieldKind.privateKey),
+  obfsOptsNameCertVerify.extra(['obfs-opts', 'name-cert-verify']),
+  obfsOptsSkipCertVerify.extra([
+    'obfs-opts',
+    'skip-cert-verify',
+  ], ProxyFieldKind.toggle),
   version(['version'], ProxyFieldKind.number),
+  reuse.extra(['reuse'], ProxyFieldKind.toggle),
+  snellMode.extra(['mode'], ProxyFieldKind.choice),
+  obfsMinPacketSize.extra(['obfs-min-packet-size'], ProxyFieldKind.number),
+  obfsMaxPacketSize.extra(['obfs-max-packet-size'], ProxyFieldKind.number),
   ports(['ports']),
   hopInterval(['hop-interval']),
+  obfsProtocol.extra(['obfs-protocol']),
   congestionController(['congestion-controller'], ProxyFieldKind.choice),
   udpRelayMode(['udp-relay-mode'], ProxyFieldKind.choice),
-  reduceRtt(['reduce-rtt'], ProxyFieldKind.toggle),
+  cwnd.extra(['cwnd'], ProxyFieldKind.number),
+  bbrProfile.extra(['bbr-profile'], ProxyFieldKind.choice),
+  udpOverStream.extra(['udp-over-stream'], ProxyFieldKind.toggle),
+  udpOverStreamVersion.extra([
+    'udp-over-stream-version',
+  ], ProxyFieldKind.number),
+  fastOpen.extra(['fast-open'], ProxyFieldKind.toggle),
+  serverIp.extra(['ip']),
+  heartbeatInterval.extra(['heartbeat-interval'], ProxyFieldKind.number),
+  requestTimeout.extra(['request-timeout'], ProxyFieldKind.number),
+  handshakeTimeout.extra(['handshake-timeout'], ProxyFieldKind.number),
+  keepAliveInterval.extra(['keep-alive-interval'], ProxyFieldKind.number),
+  quicVersions.extra(['quic-versions'], ProxyFieldKind.list),
+  maxUdpRelayPacketSize.extra([
+    'max-udp-relay-packet-size',
+  ], ProxyFieldKind.number),
+  maxOpenStreams.extra(['max-open-streams'], ProxyFieldKind.number),
+  maxDatagramFrameSize.extra([
+    'max-datagram-frame-size',
+  ], ProxyFieldKind.number),
+  recvWindowConn.extra(['recv-window-conn'], ProxyFieldKind.number),
+  recvWindow.extra(['recv-window'], ProxyFieldKind.number),
+  initialStreamWindow.extra([
+    'initial-stream-receive-window',
+  ], ProxyFieldKind.number),
+  maxStreamWindow.extra(['max-stream-receive-window'], ProxyFieldKind.number),
+  quic(['quic'], ProxyFieldKind.toggle),
+  quicCongestionControl(['quic-congestion-control'], ProxyFieldKind.choice),
+  quicSessionReceiveWindow.extra([
+    'quic-session-receive-window',
+  ], ProxyFieldKind.number),
+  streamReceiveWindow.extra(['stream-receive-window'], ProxyFieldKind.number),
+  insecureConcurrency.extra(['insecure-concurrency'], ProxyFieldKind.number),
+  initialConnectionWindow.extra([
+    'initial-connection-receive-window',
+  ], ProxyFieldKind.number),
+  maxConnectionWindow.extra([
+    'max-connection-receive-window',
+  ], ProxyFieldKind.number),
+  disableMtuDiscovery.extra(['disable-mtu-discovery'], ProxyFieldKind.toggle),
+  udpMtu.extra(['udp-mtu'], ProxyFieldKind.number),
+  realm.extra(['realm-opts', 'enable'], ProxyFieldKind.toggle),
+  realmServerUrl(['realm-opts', 'server-url']),
+  realmToken(['realm-opts', 'token'], ProxyFieldKind.secret),
+  realmId(['realm-opts', 'realm-id']),
+  realmStunServers.extra(['realm-opts', 'stun-servers'], ProxyFieldKind.list),
+  realmSni.extra(['realm-opts', 'sni']),
+  realmAlpn.extra(['realm-opts', 'alpn'], ProxyFieldKind.list),
+  realmSkipCertVerify.extra([
+    'realm-opts',
+    'skip-cert-verify',
+  ], ProxyFieldKind.toggle),
+  realmFingerprint.extra(['realm-opts', 'fingerprint']),
+  realmCertificate.extra([
+    'realm-opts',
+    'certificate',
+  ], ProxyFieldKind.certificate),
+  realmPrivateKey.extra([
+    'realm-opts',
+    'private-key',
+  ], ProxyFieldKind.privateKey),
+  realmNameCertVerify.extra(['realm-opts', 'name-cert-verify']),
+  idleSessionCheckInterval.extra([
+    'idle-session-check-interval',
+  ], ProxyFieldKind.number),
+  idleSessionTimeout.extra(['idle-session-timeout'], ProxyFieldKind.number),
+  minIdleSession.extra(['min-idle-session'], ProxyFieldKind.number),
+  clientMetadata.extra(['client-metadata']),
+  disableReuse.extra(['disable-reuse'], ProxyFieldKind.toggle),
+  portRange.extra(['port-range']),
+  multiplexing.extra(['multiplexing'], ProxyFieldKind.choice),
+  handshakeMode.extra(['handshake-mode'], ProxyFieldKind.choice),
+  trafficPattern.extra(['traffic-pattern']),
+  hostKey.extra(['host-key'], ProxyFieldKind.list),
+  hostKeyAlgorithms.extra(['host-key-algorithms'], ProxyFieldKind.list),
+  gostForward.extra(['forward'], ProxyFieldKind.toggle),
+  gostMux.extra(['mux'], ProxyFieldKind.toggle),
+  targetRematchName.extra(['target-rematch-name']),
+  targetSubRule.extra(['target-sub-rule']),
   ip(['ip']),
   ipv6(['ipv6']),
-  allowedIps(['allowed-ips'], ProxyFieldKind.list),
   dns(['dns'], ProxyFieldKind.list),
   remoteDnsResolve(['remote-dns-resolve'], ProxyFieldKind.toggle),
   mtu(['mtu'], ProxyFieldKind.number),
+  persistentKeepalive.extra(['persistent-keepalive'], ProxyFieldKind.number),
+  refreshServerIpInterval.extra([
+    'refresh-server-ip-interval',
+  ], ProxyFieldKind.number),
+  ipStackCongestion.extra([
+    'ip-stack',
+    'congestion-controller',
+  ], ProxyFieldKind.choice),
+  amneziaWg.extra(['amnezia-wg-option'], ProxyFieldKind.map),
+  keyDirection.extra(['key-direction'], ProxyFieldKind.choice),
+  compLzo.extra(['comp-lzo'], ProxyFieldKind.choice),
+  dataCiphers.extra(['data-ciphers'], ProxyFieldKind.list),
+  dataCiphersFallback.extra(['data-ciphers-fallback'], ProxyFieldKind.choice),
+  ping.extra(['ping'], ProxyFieldKind.number),
+  pingRestart.extra(['ping-restart'], ProxyFieldKind.number),
+  tranWindow.extra(['tran-window'], ProxyFieldKind.number),
+  peerInfo.extra(['peer-info'], ProxyFieldKind.map),
   tfo(['tfo'], ProxyFieldKind.toggle),
   mptcp(['mptcp'], ProxyFieldKind.toggle),
   interfaceName(['interface-name']),
   routingMark(['routing-mark'], ProxyFieldKind.number),
-  ipVersion(['ip-version'], ProxyFieldKind.choice);
+  ipVersion(['ip-version'], ProxyFieldKind.choice),
+  smux.extra(['smux', 'enabled'], ProxyFieldKind.toggle),
+  smuxProtocol.extra(['smux', 'protocol'], ProxyFieldKind.choice),
+  smuxMaxConnections.extra(['smux', 'max-connections'], ProxyFieldKind.number),
+  smuxMinStreams.extra(['smux', 'min-streams'], ProxyFieldKind.number),
+  smuxMaxStreams.extra(['smux', 'max-streams'], ProxyFieldKind.number),
+  smuxPadding.extra(['smux', 'padding'], ProxyFieldKind.toggle),
+  smuxOnlyTcp.extra(['smux', 'only-tcp'], ProxyFieldKind.toggle),
+  smuxStatistic.extra(['smux', 'statistic'], ProxyFieldKind.toggle),
+  smuxBrutal.extra(['smux', 'brutal-opts', 'enabled'], ProxyFieldKind.toggle),
+  smuxBrutalUp(['smux', 'brutal-opts', 'up']),
+  smuxBrutalDown(['smux', 'brutal-opts', 'down']);
 
   final List<String> path;
   final ProxyFieldKind kind;
 
-  const ProxyField(this.path, [this.kind = ProxyFieldKind.text]);
+  /// Left for the user to add even when a choice makes it available.
+  final bool onDemand;
+
+  const ProxyField(this.path, [this.kind = ProxyFieldKind.text])
+    : onDemand = false;
+
+  const ProxyField.extra(this.path, [this.kind = ProxyFieldKind.text])
+    : onDemand = true;
 }
 
 enum RulePayloadError { network, numberRange, dscpRange }
@@ -784,7 +1065,17 @@ extension RulePayloadErrorExt on RulePayloadError {
   }
 }
 
-enum ExtendType { standard, script }
+enum TailnetPhase {
+  off,
+
+  /// The network only runs while FlClash does.
+  idle,
+  connecting,
+  needsLogin,
+  needsApproval,
+  connected,
+  failed,
+}
 
 enum RuleTarget {
   DIRECT('DIRECT'),
@@ -824,6 +1115,8 @@ enum RestoreStrategy { compatible, override }
 
 enum TabAnimation { slide, fade }
 
+enum UpdateChannel { stable, pre }
+
 enum LiquidGlassMode { none, standard, ultra }
 
 enum Language { yaml, javaScript, json, ini, xml, text }
@@ -840,7 +1133,6 @@ enum LoadingTag {
   backup_restore,
   access,
   proxies,
-  checkUpdate,
   mitm,
 }
 
@@ -851,6 +1143,9 @@ enum MitmList {
   headerRewrite('header-rewrite'),
   bodyRewrite('body-rewrite'),
   mapLocal('map-local'),
+  requestBodyMock('request-body-mock'),
+  clientSourceAddress('client-source-address'),
+  skipVerifyHostname('skip-server-cert-verify-hostname'),
   script('script');
 
   final String key;
@@ -862,8 +1157,24 @@ enum MitmTrust { notGenerated, notInstalled, untrusted, ready }
 
 enum MitmInstallOutcome { installed, untilReboot, prompted, saved }
 
+/// [userStore]: only the user can take it out, in Android's settings.
+/// [needsRoot]: Android's system store holds it and su was unavailable.
+enum MitmRemoveOutcome { removed, userStore, needsRoot, failed }
+
 enum CoreStatus { connecting, connected, disconnected }
 
-enum RequestFeed { recent, live }
-
 enum UpdatingScope { core, local }
+
+/// Why the Android service stopped, as reported by `ServiceStateMachine`.
+enum ServiceFailure {
+  vpnPermission('vpn_permission'),
+  service('service'),
+  tun('tun');
+
+  final String code;
+
+  const ServiceFailure(this.code);
+
+  static ServiceFailure? fromCode(Object? code) =>
+      values.where((it) => it.code == code).firstOrNull;
+}

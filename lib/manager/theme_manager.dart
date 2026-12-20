@@ -3,6 +3,7 @@ import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -44,9 +45,6 @@ ThemeData watchAppTheme(WidgetRef ref, Brightness brightness) {
       locales: locales,
       fontFamily: fontFamily,
     ),
-    elevatedColorScheme: brightness == Brightness.dark
-        ? colorScheme.elevated
-        : null,
   );
   _appThemes[brightness] = (inputs: inputs, theme: theme);
   return theme;
@@ -58,7 +56,7 @@ class ThemeManager extends ConsumerWidget {
   const ThemeManager({super.key, required this.child});
 
   Widget _buildSystemUi(Widget child) {
-    if (!system.isMobile) {
+    if (!system.isAndroid) {
       return child;
     }
     return Consumer(
@@ -70,7 +68,6 @@ class ThemeManager extends ConsumerWidget {
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
-            statusBarBrightness: brightness,
             statusBarIconBrightness: iconBrightness,
             systemNavigationBarIconBrightness: iconBrightness,
             systemNavigationBarColor: Colors.transparent,
@@ -119,6 +116,9 @@ class AppViewScope extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isMobile = ref.watch(isMobileViewProvider);
+    final filledPrefixIcons = ref.watch(
+      themeSettingProvider.select((state) => state.filledPrefixIcons),
+    );
     return ViewScope(
       size: ref.watch(viewSizeProvider),
       isMobile: isMobile,
@@ -127,7 +127,10 @@ class AppViewScope extends ConsumerWidget {
         version: ref.watch(versionProvider),
         isMobileView: isMobile,
       ),
-      child: child,
+      child: ListLeadingStyle(
+        toneOf: filledPrefixIcons ? glyphToneOf : null,
+        child: child,
+      ),
     );
   }
 }

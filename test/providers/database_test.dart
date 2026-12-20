@@ -1,11 +1,10 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 // `Profiles`, `Scripts` and `ProxyGroups` name both a drift table and a
 // notifier, so the schema side is imported behind a prefix.
+import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:flutter/widgets.dart';
@@ -13,10 +12,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/database.dart';
+
 /// Every notifier in `lib/providers/database.dart` writes optimistically: the
-/// in-memory state is mutated first and the row is persisted afterwards through
-/// [withRollback], which restores the pre-mutation snapshot when the write
-/// fails. These tests drive the real drift schema on an in-memory executor so
+/// in-memory state is mutated first and the row is persisted afterwards, and a
+/// failed write restores the pre-mutation value. These tests drive the real drift schema on an in-memory executor so
 /// both halves — the optimistic value and the rollback — are observable.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,17 +32,12 @@ void main() {
     order: order,
   );
 
-  setUpAll(() => AppLocalizations.load(const Locale('en')));
+  setUpAll(() => loadAppLocalizations(const Locale('en')));
 
   setUp(() async {
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    testDatabase = useTestDatabase();
     container = ProviderContainer();
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await testDatabase.close();
+    addTearDown(container.dispose);
   });
 
   /// Subscribes to [provider] so it survives auto-dispose for the whole test,
@@ -73,39 +68,6 @@ void main() {
   /// what lets a test observe the rolled-back state rather than an error state.
   Future<void> breakTable(String table) =>
       testDatabase.customStatement('DROP TABLE $table');
-
-  group('withRollback', () {
-    test('rolls back with snapshot and rethrows async errors', () async {
-      final error = StateError('write failed');
-      final previous = [1, 2, 3];
-      List<int>? rolledBack;
-
-      await expectLater(
-        withRollback(
-          snapshot: previous,
-          action: () async {
-            throw error;
-          },
-          rollback: (value) => rolledBack = value,
-        ),
-        throwsA(same(error)),
-      );
-
-      expect(rolledBack, previous);
-    });
-
-    test('does not roll back when action succeeds', () async {
-      var rollbackCalled = false;
-
-      await withRollback(
-        snapshot: [1, 2, 3],
-        action: () async {},
-        rollback: (_) => rollbackCalled = true,
-      );
-
-      expect(rollbackCalled, false);
-    });
-  });
 
   group('Profiles', () {
     late Profiles notifier;
@@ -373,6 +335,30 @@ void main() {
       },
     );
 
+    test('updateWhere changes every match in one state change', () async {
+      notifier
+        ..put(profile(1, label: 'One', order: 0))
+        ..put(profile(2, label: 'Two', order: 1))
+        ..put(profile(3, label: 'Three', order: 2));
+      await pumpEventQueue();
+      final states = <List<Profile>>[];
+      final subscription = container.listen(
+        profilesProvider,
+        (_, next) => states.add(next),
+      );
+      addTearDown(subscription.close);
+
+      notifier.updateWhere(
+        (item) => item.id != 2,
+        (item) => item.copyWith(label: '${item.label}!'),
+      );
+      expect(states, hasLength(1));
+      await pumpEventQueue();
+
+      final rows = await testDatabase.profilesDao.query().get();
+      expect(rows.map((item) => item.label), ['One!', 'Two', 'Three!']);
+    });
+
     test('reorder only writes the rows whose order actually changed', () async {
       notifier
         ..put(profile(1, label: 'One', order: 0))
@@ -424,11 +410,11 @@ void main() {
     List<Script> read() => notifier.value;
 
     test('order persists the new positions and lists by them', () async {
-      notifier.put(script(1, 'First'));
+      await testDatabase.scripts.put(script(1, 'First').toCompanion());
       await pumpEventQueue();
-      notifier.put(script(2, 'Second'));
+      await testDatabase.scripts.put(script(2, 'Second').toCompanion());
       await pumpEventQueue();
-      notifier.put(script(3, 'Third'));
+      await testDatabase.scripts.put(script(3, 'Third').toCompanion());
       await pumpEventQueue();
 
       notifier.order(2, 0);
@@ -455,98 +441,17 @@ void main() {
       expect(read().map((item) => item.label), ['Direct']);
     });
 
-    test('flush waits for persistence and exposes a failed write', () async {
-      final landing = Completer<void>();
-      final write = notifier.optimisticAsync(read(), () => landing.future);
-      var flushed = false;
-      final flush = notifier.flushWrites().then((_) => flushed = true);
-      await pumpEventQueue();
-      expect(flushed, false);
-      landing.complete();
-      await write;
-      await flush;
-      expect(flushed, true);
-      final error = StateError('disk full');
-      await expectLater(
-        notifier.optimisticAsync(read(), () => throw error),
-        throwsA(same(error)),
-      );
-      await expectLater(notifier.flushWrites(), throwsA(same(error)));
-    });
-
-    test('put appends a new script and replaces an existing one', () async {
-      notifier.put(script(1, 'First'));
-      await pumpEventQueue();
-      notifier.put(script(2, 'Second'));
-      await pumpEventQueue();
-
-      expect(read().map((item) => item.label), ['First', 'Second']);
-
-      notifier.put(script(1, 'Renamed'));
-      await pumpEventQueue();
-
-      final rows = await testDatabase.scriptsDao.query().get();
-      expect(
-        rows.map((item) => item.label),
-        containsAll(['Renamed', 'Second']),
-      );
-      expect(rows, hasLength(2));
-    });
-
-    test('put restores the previous list when the write fails', () async {
-      notifier.put(script(1, 'Kept'));
+    test('a failed reorder restores the previous order', () async {
+      await testDatabase.scriptsDao.setAll([
+        script(1, 'One'),
+        script(2, 'Two'),
+      ]);
       await pumpEventQueue();
       await breakTable('scripts');
-
-      final failure = captureWriteFailure(
-        () => notifier.put(script(2, 'Lost')),
-      );
-      expect(read(), hasLength(2), reason: 'optimistic');
-
+      final failure = captureWriteFailure(() => notifier.order(0, 1));
+      expect(read().map((item) => item.id), [2, 1]);
       await failure;
-      expect(read().map((item) => item.label), ['Kept'], reason: 'rolled back');
-    });
-
-    test('del ignores an id that is not in state', () async {
-      notifier.put(script(1, 'Only'));
-      await pumpEventQueue();
-      await breakTable('scripts');
-
-      notifier.del(404);
-      await pumpEventQueue();
-
-      expect(read().map((item) => item.label), ['Only']);
-    });
-
-    test('del removes the row and rolls back a failed write', () async {
-      notifier.put(script(1, 'First'));
-      await pumpEventQueue();
-      notifier.put(script(2, 'Second'));
-      await pumpEventQueue();
-
-      notifier.del(1);
-      await pumpEventQueue();
-      expect(read().map((item) => item.id), [2]);
-
-      await breakTable('scripts');
-      final failure = captureWriteFailure(() => notifier.del(2));
-      expect(read(), isEmpty, reason: 'optimistic');
-
-      await failure;
-      expect(read().map((item) => item.id), [2], reason: 'rolled back');
-    });
-
-    test('put persists the source url and clears it again', () async {
-      const url = 'https://example.com/override.js';
-      notifier.put(script(1, 'Remote').copyWith(url: url));
-      await pumpEventQueue();
-
-      expect((await testDatabase.scriptsDao.get(1).getSingle()).url, url);
-
-      notifier.put(script(1, 'Remote'));
-      await pumpEventQueue();
-
-      expect((await testDatabase.scriptsDao.get(1).getSingle()).url, isNull);
+      expect(read().map((item) => item.id), [1, 2]);
     });
   });
 

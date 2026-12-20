@@ -10,7 +10,7 @@ supported_mime_type:
 keywords:
   - FlClash
   - Clash
-  - ClashMeta
+  - Concord
   - Proxy
 
 generic_name: FlClash
@@ -19,7 +19,3 @@ categories:
   - Network
 
 startup_notify: true
-
-startup_wm_class: com.follow.clash
-
-include: []
